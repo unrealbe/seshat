@@ -1666,6 +1666,7 @@ async def _migrate_series_author_nullable(db) -> bool:
                 created_at REAL NOT NULL DEFAULT (strftime('%s','now')),
                 amazon_id TEXT,
                 audiobookshelf_id TEXT,
+                list_missing INTEGER NOT NULL DEFAULT 1,
                 FOREIGN KEY (author_id) REFERENCES authors(id),
                 UNIQUE(name, author_id)
             )
