@@ -16,6 +16,7 @@ import { useBookSidebar } from "../hooks/useBookSidebar";
 import { useMamEnabled } from "../hooks/useMamEnabled";
 import { useBooksList } from "../hooks/useBooksList";
 import { REASON_GROUPS } from "../lib/bookFilters";
+import { toast } from "../lib/toast";
 import { BookSidebar } from "../components/BookSidebar";
 import { Ic } from "../icons";
 import {
@@ -71,11 +72,12 @@ export default function MobileBooksPage({
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup, hiddenCounts,
     showShortFilter, hideShort, setHideShort,
     authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
-    authorOptions, seriesOptions,
+    authorOptions, seriesOptions, toggleSeriesListMissing,
   } = useBooksList({ title, apiPath, extraParams, showFormatTabs, showOwnedFilter, showMissingFilters });
   const mamOn = useMamEnabled();
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const [sortSheet, setSortSheet] = useState(false);
+  const selectedMissingSeries = seriesOptions.find((s) => String(s.id) === seriesFilter);
 
 
 
@@ -163,10 +165,34 @@ export default function MobileBooksPage({
             <option value="">All series</option>
             {seriesOptions.map((s) => (
               <option key={s.id} value={String(s.id)}>
-                {s.name} ({s.missing_count})
+                {s.name} {s.list_missing ? `(${s.missing_count})` : "(ignored)"}
               </option>
             ))}
           </select>
+          {selectedMissingSeries ? (
+            <button
+              onClick={async () => {
+                const nextOn = !selectedMissingSeries.list_missing;
+                if (!nextOn && !window.confirm(
+                  `Stop listing missing books in "${selectedMissingSeries.name}"? Existing missing books will move to Hidden and can be restored here.`,
+                )) return;
+                try {
+                  await toggleSeriesListMissing(selectedMissingSeries.id, nextOn);
+                  toast.success(nextOn ? "Series restored to Missing Books" : "Series hidden from Missing Books");
+                } catch (e) {
+                  toast.error((e as Error).message || "Could not update series");
+                }
+              }}
+              style={{
+                width: "100%", padding: "10px 12px", borderRadius: 8,
+                border: `1px solid ${t.border}`, background: t.bg2,
+                color: selectedMissingSeries.list_missing ? t.text : t.accent,
+                fontSize: 14, fontWeight: 600, cursor: "pointer",
+              }}
+            >
+              {selectedMissingSeries.list_missing ? "Ignore entire series" : "Restore series"}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
