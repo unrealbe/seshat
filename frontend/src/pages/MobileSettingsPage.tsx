@@ -928,6 +928,13 @@ export default function MobileSettingsPage() {
           on={(s.hide_box_sets as boolean) ?? true}
           onToggle={() => upd("hide_box_sets", !(s.hide_box_sets ?? true))}
         />
+        <FieldRow label="Missing Books default languages" desc="Comma-separated ISO codes (for example en,nl). Empty means all. Author and series preferences override this. Unknown languages stay visible.">
+          <MobileTextInput
+            value={Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : ""}
+            onChange={(v) => upd("missing_books_default_languages", v.split(",").map(x => x.trim().toLowerCase()).filter(Boolean))}
+            placeholder="en, nl"
+          />
+        </FieldRow>
         <FieldRow label="Lookup interval (days)">
           <MobileNumberInput
             value={(s.lookup_interval_days as number) ?? 3}
