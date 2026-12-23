@@ -83,23 +83,64 @@ async def test_missing_books_paginates_in_database_without_truncating(env):
 
 
 @pytest.mark.asyncio
-async def test_missing_books_filters_by_author_and_series_before_pagination(env):
+async def test_missing_books_author_and_series_filters_apply_before_pagination(env):
     author_a = await _author("Author A")
     author_b = await _author("Author B")
     series_a = await _series("Series A")
     series_b = await _series("Series B")
-    await _book("A in series A", author_a, series_id=series_a)
-    await _book("A in series B", author_a, series_id=series_b)
-    await _book("B in series A", author_b, series_id=series_a)
 
-    by_author = await _missing(author_id=author_a, per_page=10)
-    by_series = await _missing(series_id=series_a, per_page=10)
+    # These matching rows sort after the distractors. Requesting page 2
+    # with a one-row page must still return a match, proving the SQL
+    # filters are applied before LIMIT/OFFSET.
+    await _book("Z author A series A", author_a, series_id=series_a)
+    await _book("ZZ author A series B", author_a, series_id=series_b)
+    await _book("Y author B series A", author_b, series_id=series_a)
+    for n in range(20):
+        await _book(f"A distractor {n:02d}", author_b, series_id=series_b)
+
+    by_author = await _missing(author_id=author_a, page=2, per_page=1)
+    by_series = await _missing(series_id=series_a, page=2, per_page=1)
 
     assert by_author["total"] == 2
-    assert {b["title"] for b in by_author["books"]} == {
-        "A in series A", "A in series B"
-    }
+    assert [b["title"] for b in by_author["books"]] == [
+        "ZZ author A series B"
+    ]
     assert by_series["total"] == 2
-    assert {b["title"] for b in by_series["books"]} == {
-        "A in series A", "B in series A"
-    }
+    assert [b["title"] for b in by_series["books"]] == [
+        "Z author A series A"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_cross_library_missing_excludes_unreleased_before_tracking_filter(
+    monkeypatch,
+):
+    from app.discovery.routers import books as books_router
+
+    async def fake_get_books(**kwargs):
+        assert kwargs["content_type"] == "ebook"
+        return {
+            "books": [
+                {"id": 1, "title": "Released", "is_unreleased": 0},
+                {"id": 2, "title": "Future", "is_unreleased": 1},
+                {"id": 3, "title": "Legacy null", "is_unreleased": None},
+            ],
+            "total": 3,
+        }
+
+    seen_by_tracking_filter = []
+
+    async def fake_tracking_filter(rows, content_type):
+        seen_by_tracking_filter.extend(rows)
+        return rows
+
+    monkeypatch.setattr(books_router, "get_books", fake_get_books)
+    monkeypatch.setattr(
+        books_router, "_apply_tracking_mode_filter", fake_tracking_filter,
+    )
+
+    result = await _missing(content_type="ebook", per_page=10)
+
+    assert [book["id"] for book in seen_by_tracking_filter] == [1, 3]
+    assert [book["id"] for book in result["books"]] == [1, 3]
+    assert result["total"] == 2
