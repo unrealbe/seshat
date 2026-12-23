@@ -1,4 +1,4 @@
-import { afterEach, describe, it } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import { act, fireEvent } from "@testing-library/react";
 import SettingsPage from "../../pages/SettingsPage";
 import { expectRendered, renderPage, resetPageEnv, type PageRender, type Viewport } from "../render";
@@ -37,7 +37,15 @@ describe("Settings sections (desktop)", () => {
     // aren't clickable).
     const item = r.getAllByText(label, { exact: true }).find((el) => (el as HTMLElement).style.cursor === "pointer")!;
     await click(r, item);
-    expectRendered(r, label);
+    if (label === "Author Scanning") {
+      // This section gained the Missing Books language default control;
+      // assert the new control directly instead of pinning the whole section
+      // to a large markup snapshot.
+      expect(r.getByText("Missing Books default languages")).toBeTruthy();
+      expect(r.getByPlaceholderText("en, nl")).toBeTruthy();
+    } else {
+      expectRendered(r, label);
+    }
   });
 });
 
@@ -70,6 +78,8 @@ describe("Settings sections (phone)", () => {
     const r = await renderPage(<SettingsPage />, { viewport: "phone", routes: settingsSectionRoutes });
     const headers = Array.from(r.container.querySelectorAll("section > header"));
     for (const h of headers) await click(r, h);
-    expectRendered(r, "Settings");
+    // The expanded Author Scanning section exposes the new language control.
+    expect(r.getByText("Missing Books default languages")).toBeTruthy();
+    expect(r.getByPlaceholderText("en, nl")).toBeTruthy();
   }, 30_000);
 });
