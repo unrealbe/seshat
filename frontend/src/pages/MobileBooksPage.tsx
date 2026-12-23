@@ -233,6 +233,7 @@ export default function MobileBooksPage({
             ))}
           </select>
           {selectedMissingAuthor ? (
+                <>
             <button
               onClick={async () => {
                 const nextOn = !selectedMissingAuthor.list_missing;
@@ -272,7 +273,8 @@ export default function MobileBooksPage({
             >
               Languages: {selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(", ") || "All" : "Inherit"}
             </button>
-          ) : null}
+                          </>
+              ) : null}
           <select
             aria-label="Filter missing books by series"
             value={seriesFilter}
@@ -291,6 +293,7 @@ export default function MobileBooksPage({
             ))}
           </select>
           {selectedMissingSeries ? (
+                <>
             <button
               onClick={async () => {
                 const nextOn = !selectedMissingSeries.list_missing;
@@ -330,7 +333,8 @@ export default function MobileBooksPage({
             >
               Languages: {selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(", ") || "All" : "Inherit"}
             </button>
-          ) : null}
+                          </>
+              ) : null}
         </div>
       ) : null}
 
