@@ -2068,6 +2068,44 @@ async def trigger_author_full_rescan(
     )
 
 
+@router.get("/authors/{aid}/language-preferences")
+async def get_author_language_preferences(aid: int, slug: Optional[str] = None):
+    """Return this author's Missing Books language override (null = inherit)."""
+    from app.discovery.language_preferences import decode_preferences
+    db = await get_db(slug or get_active_library())
+    try:
+        row = await (await db.execute(
+            "SELECT language_preferences FROM authors WHERE id = ?", (aid,),
+        )).fetchone()
+        if row is None:
+            raise HTTPException(404)
+        return {"languages": decode_preferences(row["language_preferences"])}
+    finally:
+        await db.close()
+
+
+@router.put("/authors/{aid}/language-preferences")
+async def put_author_language_preferences(aid: int, data: dict = Body(...), slug: Optional[str] = None):
+    """Set the author's allowed languages; null inherits the global default, [] allows all."""
+    from app.discovery.language_preferences import encode_preferences, normalize_preferences
+    try:
+        languages = normalize_preferences(data.get("languages"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    db = await get_db(slug or get_active_library())
+    try:
+        cur = await db.execute(
+            "UPDATE authors SET language_preferences = ? WHERE id = ?",
+            (encode_preferences(languages), aid),
+        )
+        if not cur.rowcount:
+            raise HTTPException(404)
+        await db.commit()
+        return {"ok": True, "languages": languages}
+    finally:
+        await db.close()
+
+
 @router.get("/authors/{aid}/list-missing")
 async def get_author_list_missing(aid: int, slug: Optional[str] = None):
     """D6's switch (F18): `on`, and `missing` = the books turning it off
