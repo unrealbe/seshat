@@ -1660,6 +1660,8 @@ async def _migrate_series_author_nullable(db) -> bool:
                 goodreads_id TEXT,
                 kobo_id TEXT,
                 fictiondb_id TEXT,
+                ibdb_id TEXT,
+                google_books_id TEXT,
                 openlibrary_id TEXT,
                 audible_id TEXT,
                 fantasticfiction_id TEXT,
