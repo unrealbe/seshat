@@ -203,6 +203,44 @@ async def _stamp_work_siblings(
     return books
 
 
+@router.get("/series/{sid}/language-preferences")
+async def get_series_language_preferences(sid: int, slug: str | None = None):
+    """Return this series' language override (null = inherit author preference)."""
+    from app.discovery.language_preferences import decode_preferences
+    db = await get_db(slug)
+    try:
+        row = await (await db.execute(
+            "SELECT language_preferences FROM series WHERE id = ?", (sid,),
+        )).fetchone()
+        if row is None:
+            raise HTTPException(404)
+        return {"languages": decode_preferences(row["language_preferences"])}
+    finally:
+        await db.close()
+
+
+@router.put("/series/{sid}/language-preferences")
+async def put_series_language_preferences(sid: int, data: dict = Body(...), slug: str | None = None):
+    """Set allowed languages; null inherits the author's preference, [] allows all."""
+    from app.discovery.language_preferences import encode_preferences, normalize_preferences
+    try:
+        languages = normalize_preferences(data.get("languages"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    db = await get_db(slug)
+    try:
+        cur = await db.execute(
+            "UPDATE series SET language_preferences = ? WHERE id = ?",
+            (encode_preferences(languages), sid),
+        )
+        if not cur.rowcount:
+            raise HTTPException(404)
+        await db.commit()
+        return {"ok": True, "languages": languages}
+    finally:
+        await db.close()
+
+
 @router.get("/series/{sid}/list-missing")
 async def get_series_list_missing(sid: int, slug: str | None = None):
     """Return the per-series Missing Books switch and its affected count."""
