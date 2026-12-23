@@ -291,7 +291,14 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         include_hidden=include_hidden, hidden_only=False,
         content_type=content_type, slug=None, hide_short=hide_short,
     )
-    filtered = await _apply_tracking_mode_filter(base.get("books", []), content_type)
+    # Keep upcoming titles out of Missing Books in every view, not only
+    # the active-library SQL path. Apply this before author tracking-mode
+    # filtering so the format preference logic sees the same missing set.
+    missing_books = [
+        book for book in base.get("books", [])
+        if not book.get("is_unreleased", 0)
+    ]
+    filtered = await _apply_tracking_mode_filter(missing_books, content_type)
     off = (page - 1) * per_page
     total = len(filtered)
     return {
