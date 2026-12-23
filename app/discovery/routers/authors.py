@@ -53,7 +53,7 @@ logger = logging.getLogger("seshat.discovery")
 router = APIRouter(prefix="/api/discovery", tags=["authors"])
 
 
-def _build_authors_sql(search, has_missing, book_type, include_orphans, sort, sort_dir):
+def _build_authors_sql(search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing=None):
     q = (
         f"SELECT a.*, "
         f"COUNT(DISTINCT CASE WHEN {HF} AND COALESCE(b.is_omnibus,0)=0 THEN b.id END) as total_books, "
@@ -77,6 +77,8 @@ def _build_authors_sql(search, has_missing, book_type, include_orphans, sort, so
     p: list = []; c: list[str] = []
     if search:
         c.append("a.name LIKE ?"); p.append(f"%{search}%")
+    if list_missing is not None:
+        c.append("a.list_missing = ?"); p.append(1 if list_missing else 0)
     if book_type == "series":
         c.append("b.series_id IS NOT NULL")
     elif book_type == "standalone":
@@ -104,7 +106,7 @@ def _build_authors_sql(search, has_missing, book_type, include_orphans, sort, so
 
 
 @router.get("/authors")
-async def get_authors(search: str = Query(None), sort: str = Query("name"), sort_dir: str = Query("asc"), has_missing: bool = Query(None), book_type: str = Query(None), include_orphans: bool = Query(False), content_type: str = Query(None)):
+async def get_authors(search: str = Query(None), sort: str = Query("name"), sort_dir: str = Query("asc"), has_missing: bool = Query(None), book_type: str = Query(None), include_orphans: bool = Query(False), content_type: str = Query(None), list_missing: bool | None = Query(None)):
     """List authors.
 
     `content_type` selects active-library (omitted) vs. cross-library
@@ -119,7 +121,7 @@ async def get_authors(search: str = Query(None), sort: str = Query("name"), sort
     """
     if content_type:
         sql, params = _build_authors_sql(
-            search, has_missing, book_type, include_orphans, sort, sort_dir,
+            search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing,
         )
 
         async def q(db):
@@ -249,7 +251,7 @@ async def get_authors(search: str = Query(None), sort: str = Query("name"), sort
     db = await get_db()
     try:
         sql, p = _build_authors_sql(
-            search, has_missing, book_type, include_orphans, sort, sort_dir,
+            search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing,
         )
         return {"authors": [dict(r) for r in await (await db.execute(sql, p)).fetchall()]}
     finally:
