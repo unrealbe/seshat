@@ -73,3 +73,27 @@ def decode_preferences(value: str | None) -> list[str] | None:
         return normalize_preferences(parsed)
     except (ValueError, TypeError, json.JSONDecodeError):
         return None
+
+
+def language_is_allowed(
+    book_language: object,
+    series_preferences: str | None,
+    author_preferences: str | None,
+    default_preferences: object,
+) -> bool:
+    """Apply series > author > global precedence; unknown book language stays visible."""
+    language = normalize_language(book_language)
+    if language is None:
+        return True
+    raw = series_preferences if series_preferences is not None else author_preferences
+    if raw is not None:
+        try:
+            preferences = normalize_preferences(json.loads(raw))
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return True
+    else:
+        try:
+            preferences = normalize_preferences(default_preferences)
+        except ValueError:
+            preferences = []
+    return not preferences or language in preferences
