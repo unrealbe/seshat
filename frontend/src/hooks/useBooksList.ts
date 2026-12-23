@@ -59,30 +59,30 @@ export function useBooksList({
   const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
   const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
   const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number }[]>([]);
-  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number }[]>([]);
+  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number }[]>([]);
 
-  // Load filter choices once, independently of the paginated book list.
-  // The endpoints return only authors/series with visible missing books.
-  useEffect(() => {
-    if (!showMissingFilters) return;
-    let active = true;
-    Promise.all([
+  // Load filter choices independently of the paginated book list.
+  // Include ignored series so the user can restore them from this page.
+  const refreshMissingOptions = useCallback(async () => {
+    const [authors, series] = await Promise.all([
       api.get<{ authors: { id: number; name: string; missing_count: number }[] }>(
         "/discovery/authors?has_missing=true&sort=missing&sort_dir=desc",
       ),
-      api.get<{ series: { id: number; name: string; missing_count: number }[] }>(
-        "/discovery/series?has_missing=true&sort=missing&sort_dir=desc&limit=10000",
+      api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+        "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
       ),
-    ]).then(([authors, series]) => {
-      if (!active) return;
-      setAuthorOptions(authors.authors ?? []);
-      setSeriesOptions(series.series ?? []);
-    }).catch(() => {
+    ]);
+    setAuthorOptions(authors.authors ?? []);
+    setSeriesOptions(series.series ?? []);
+  }, []);
+
+  useEffect(() => {
+    if (!showMissingFilters) return;
+    refreshMissingOptions().catch(() => {
       // Filters are an enhancement; keep the book list usable if an
       // options request fails. The user can still search by text.
     });
-    return () => { active = false; };
-  }, [showMissingFilters]);
+  }, [showMissingFilters, refreshMissingOptions]);
 
   const sortParam = sortOverride ?? sort;
 
@@ -138,6 +138,13 @@ export function useBooksList({
 
   const totalPages = Math.max(1, Math.ceil(total / perPage));
 
+  /** Ignore or restore a whole series; only series_off rows are restored. */
+  const toggleSeriesListMissing = async (seriesId: number, on: boolean) => {
+    await api.put(`/discovery/series/${seriesId}/list-missing`, { on });
+    await refreshMissingOptions();
+    await load(1);
+  };
+
   /** Hide / unhide / dismiss / delete a book, then reload the current page. */
   const onAction = async (act: BookAction, id: number, slug?: string) => {
     if (act === "hide") await api.post(`/discovery/books/${id}/hide${slugQuery(slug)}`);
@@ -154,6 +161,6 @@ export function useBooksList({
     hiddenCounts: hiddenCounts(reasonCounts),
     showShortFilter, hideShort, setHideShort,
     authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
-    authorOptions, seriesOptions,
+    authorOptions, seriesOptions, toggleSeriesListMissing,
   };
 }
