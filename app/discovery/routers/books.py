@@ -233,38 +233,65 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     """
     List missing (unowned, non-future) books.
 
-    When `content_type` is supplied, aggregates across libraries AND
-    applies the per-author format-preference filter: books whose
-    author has `tracking_mode="audiobook"` set don't surface as
-    missing when they'd be ebook entries, and vice versa. Global
-    default comes from `settings.audiobook_tracking_mode`.
+    The active-library path performs COUNT and LIMIT/OFFSET directly in
+    SQLite. Do not fetch a 5,000-row window and slice it in Python: large
+    Calibre libraries otherwise pay the cost of loading and enriching
+    thousands of rows for every page request.
+
+    Cross-library format views retain their existing merge/filter path;
+    their per-author tracking-mode preferences are applied before the
+    final page is sliced.
     """
+    if not content_type:
+        db = await get_db()
+        try:
+            w, p = _build_books_where(
+                search, author_id, series_id, False, book_type, mam_status,
+                include_hidden, False, hide_short,
+            )
+            # Missing means unowned and not an unreleased/future title.
+            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0"
+            cnt = (await (await db.execute(
+                f"SELECT COUNT(*) c FROM books b "
+                "JOIN book_authors bpa ON bpa.book_id=b.id AND bpa.position=0 "
+                "JOIN authors a ON a.id=bpa.author_id "
+                "LEFT JOIN series s ON b.series_id=s.id "
+                f"WHERE {w}", p,
+            )).fetchone())["c"]
+            d = "DESC" if sort_dir == "desc" else "ASC"
+            o = {
+                "title": f"b.title {d}",
+                "author": f"a.sort_name {d}, b.title ASC",
+                "series": f"COALESCE(s.name,'zzz') {d}, b.series_index ASC",
+                "date": f"b.pub_date {d}",
+                "added": f"b.first_seen_at {d}",
+            }.get(sort, f"b.title {d}")
+            off = (page - 1) * per_page
+            rows = await (await db.execute(
+                f"{_BOOKS_SELECT} WHERE {w} ORDER BY {o} LIMIT ? OFFSET ?",
+                p + [per_page, off],
+            )).fetchall()
+            books = [dict(r) for r in rows]
+            await attach_contributors(db, books)
+            return {
+                "books": books, "total": cnt, "page": page,
+                "per_page": per_page,
+                "pages": max(1, (cnt + per_page - 1) // per_page),
+            }
+        finally:
+            await db.close()
+
+    # Cross-library path: format preferences can exclude rows after the
+    # per-library queries, so keep the current merge/filter semantics for
+    # now rather than risk incorrect totals or short pages.
     base = await get_books(
         search=search, author_id=author_id, series_id=series_id,
         owned=False, book_type=book_type, mam_status=mam_status,
-        sort=sort, sort_dir=sort_dir, page=1,
-        # Pull a wide window then re-paginate after the tracking-mode
-        # filter — avoids a partial page caused by filter evictions.
-        per_page=5000,
+        sort=sort, sort_dir=sort_dir, page=1, per_page=5000,
         include_hidden=include_hidden, hidden_only=False,
         content_type=content_type, slug=None, hide_short=hide_short,
     )
-    if not content_type:
-        # Active-library path: nothing to re-filter; hand `base` back
-        # after slicing down to the requested page.
-        off = (page - 1) * per_page
-        all_books = base.get("books", [])
-        total = base.get("total", len(all_books))
-        return {
-            "books": all_books[off:off + per_page], "total": total,
-            "page": page, "per_page": per_page,
-            "pages": max(1, (total + per_page - 1) // per_page),
-        }
-
-    # Cross-library path: apply per-author tracking-mode filter.
-    filtered = await _apply_tracking_mode_filter(
-        base.get("books", []), content_type,
-    )
+    filtered = await _apply_tracking_mode_filter(base.get("books", []), content_type)
     off = (page - 1) * per_page
     total = len(filtered)
     return {
