@@ -64,7 +64,7 @@ describe("useBooksList", () => {
   it("Hidden: the two tabs, a chip's reasons, and the counts per tab and chip (F19)", async () => {
     mockGet.mockImplementation(async (u: string) =>
       String(u).startsWith("/discovery/books/hidden/reasons")
-        ? { counts: { mine: 4, comic: 10, split: 2, sampler: 1, junk: 3, author_off: 7 } }
+        ? { counts: { mine: 4, comic: 10, split: 2, sampler: 1, junk: 3, author_off: 7, series_off: 0 } }
         : { books: [], total: 0 });
     const { result } = renderHook(() => useBooksList({
       ...base, apiPath: "/discovery/books/hidden", title: "Hidden Books", showOwnedFilter: true,
@@ -76,7 +76,7 @@ describe("useBooksList", () => {
     ]);
     expect(result.current.hiddenCounts).toEqual({
       mine: 4, filtered: 23,
-      byGroup: { comic: 10, box_set: 0, anthology: 0, not_english: 0, split: 3, not_a_book: 3, author_off: 7 },
+      byGroup: { comic: 10, box_set: 0, anthology: 0, not_english: 0, split: 3, not_a_book: 3, author_off: 7, series_off: 0 },
     });
     act(() => { result.current.setHiddenTab("filtered"); result.current.setReasonGroup("split"); });
     await waitFor(() => expect(lastGet()).toBe(
