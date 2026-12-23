@@ -189,6 +189,7 @@ export function useBooksList({
     hiddenCounts: hiddenCounts(reasonCounts),
     showShortFilter, hideShort, setHideShort,
     authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
-    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,\n    setAuthorLanguagePreferences, setSeriesLanguagePreferences,
+    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,
+    setAuthorLanguagePreferences, setSeriesLanguagePreferences,
   };
 }
