@@ -115,7 +115,7 @@ function DesktopBooksPage({
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup, hiddenCounts,
     showShortFilter, hideShort, setHideShort,
     authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
-    authorOptions, seriesOptions, toggleSeriesListMissing,
+    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,
   } = useBooksList({
     title, apiPath, extraParams, showFormatTabs, showOwnedFilter, showMissingFilters, sortDir,
     sortOverride: grp === "author" ? "author" : grp === "series" ? "series" : undefined,
@@ -123,6 +123,7 @@ function DesktopBooksPage({
   });
   const { sb, sbClosing, closeSb, openSb, toggleSb } = useBookSidebar();
   const selectedMissingSeries = seriesOptions.find((s) => String(s.id) === seriesFilter);
+  const selectedMissingAuthor = authorOptions.find((a) => String(a.id) === authorFilter);
   const [allCollapsed, setAllCollapsed] = useState(false);
   const [showExp, setShowExp] = useState(false);
   const mamOn = useMamEnabled();
@@ -621,10 +622,32 @@ function DesktopBooksPage({
                   <option value="">All authors</option>
                   {authorOptions.map((a) => (
                     <option key={a.id} value={String(a.id)}>
-                      {a.name} ({a.missing_count})
+                      {a.name} {a.list_missing ? `(${a.missing_count})` : "(ignored)"}
                     </option>
                   ))}
                 </select>
+                {selectedMissingAuthor ? (
+                  <Btn
+                    size="sm"
+                    variant={selectedMissingAuthor.list_missing ? "default" : "accent"}
+                    onClick={async () => {
+                      const nextOn = !selectedMissingAuthor.list_missing;
+                      if (!nextOn && !confirm(
+                        `Stop listing missing books for "${selectedMissingAuthor.name}"? Existing missing books will move to Hidden and can be restored here.`,
+                      )) return;
+                      try {
+                        await toggleAuthorListMissing(selectedMissingAuthor.id, nextOn);
+                        setPg(1);
+                        toast.success(nextOn ? "Author restored to Missing Books" : "Author hidden from Missing Books");
+                      } catch (e) {
+                        toast.error((e as Error).message || "Could not update author");
+                      }
+                    }}
+                    title={selectedMissingAuthor.list_missing ? "Ignore this author" : "Restore this author"}
+                  >
+                    {selectedMissingAuthor.list_missing ? "Ignore author" : "Restore author"}
+                  </Btn>
+                ) : null}
                 <select
                   aria-label="Filter missing books by series"
                   value={seriesFilter}
