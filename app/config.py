@@ -152,6 +152,10 @@ DEFAULT_SETTINGS = {
     # Pause the IRC listener entirely (used during cookie expiry, manual stop)
     "mam_irc_enabled": True,
 
+    # ── Missing Books language preference ───────────────────
+    # Empty list means show every language; unknown book languages remain visible.
+    "missing_books_default_languages": [],
+
     # ── Filtering ───────────────────────────────────────────
     # Categories Seshat is interested in. Normalized form (lowercase,
     # punctuation collapsed to single spaces). The user edits this in the
