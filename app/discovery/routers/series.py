@@ -203,6 +203,84 @@ async def _stamp_work_siblings(
     return books
 
 
+@router.get("/series/{sid}/list-missing")
+async def get_series_list_missing(sid: int, slug: str | None = None):
+    """Return the per-series Missing Books switch and its affected count."""
+    db = await get_db(slug)
+    try:
+        row = await (await db.execute(
+            "SELECT name, list_missing FROM series WHERE id = ?", (sid,),
+        )).fetchone()
+        if row is None:
+            raise HTTPException(404)
+        if bool(row["list_missing"]):
+            count = (await (await db.execute(
+                "SELECT COUNT(*) FROM books WHERE series_id = ? AND owned = 0 "
+                "AND hidden = 0 AND COALESCE(is_unreleased, 0) = 0",
+                (sid,),
+            )).fetchone())[0]
+        else:
+            count = (await (await db.execute(
+                "SELECT COUNT(*) FROM books WHERE series_id = ? AND hidden_reason = ?",
+                (sid, "series_off"),
+            )).fetchone())[0]
+        return {"found": True, "name": row["name"], "on": bool(row["list_missing"]), "missing": count}
+    finally:
+        await db.close()
+
+
+@router.put("/series/{sid}/list-missing")
+async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | None = None):
+    """Hide or restore missing books for one series without deleting them.
+
+    Only rows hidden by this switch (series_off) are restored. Existing
+    user hides and Seshat filter reasons are never overwritten.
+    """
+    if not isinstance(data.get("on"), bool):
+        raise HTTPException(400, 'body must be {"on": true | false}')
+    on = data["on"]
+    db = await get_db(slug)
+    try:
+        row = await (await db.execute(
+            "SELECT name, list_missing FROM series WHERE id = ?", (sid,),
+        )).fetchone()
+        if row is None:
+            raise HTTPException(404)
+
+        await db.execute(
+            "UPDATE series SET list_missing = ? WHERE id = ?", (1 if on else 0, sid),
+        )
+        if on:
+            cur = await db.execute(
+                "UPDATE books SET hidden = 0, hidden_reason = NULL "
+                "WHERE series_id = ? AND hidden_reason = ?",
+                (sid, "series_off"),
+            )
+            changed = cur.rowcount or 0
+            result = {"found": True, "on": True, "shown": changed}
+        else:
+            cur = await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = ? "
+                "WHERE series_id = ? AND owned = 0 AND hidden = 0 "
+                "AND COALESCE(is_unreleased, 0) = 0",
+                ("series_off", sid),
+            )
+            changed = cur.rowcount or 0
+            result = {"found": True, "on": False, "hidden": changed}
+
+        if changed:
+            await _recompute_series_author(db, [sid])
+        await db.commit()
+    finally:
+        await db.close()
+
+    logger.info(
+        "list missing books %s for series %r: %s",
+        "on" if on else "off", row["name"], changed,
+    )
+    return result
+
+
 @router.get("/series")
 async def list_series(
     search: str = Query(None),
