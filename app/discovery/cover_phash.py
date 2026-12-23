@@ -69,14 +69,17 @@ async def backfill_cover_phashes_from_paths(
         for row in rows:
             image_hash = hash_image_file(row["cover_path"])
             if image_hash:
-                updates.append((image_hash, row["id"]))
+                # Carry the path observed during hashing into the UPDATE.
+                # If Calibre replaces the cover while this batch is being
+                # decoded, the stale hash must not be written to the new row.
+                updates.append((image_hash, row["id"], row["cover_path"]))
             else:
                 skipped += 1
 
         if updates:
             cursor = await db.executemany(
                 "UPDATE books SET cover_phash = ? "
-                "WHERE id = ? AND cover_phash IS NULL",
+                "WHERE id = ? AND cover_path = ? AND cover_phash IS NULL",
                 updates,
             )
             await db.commit()
