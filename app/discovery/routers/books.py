@@ -27,7 +27,7 @@ from app.discovery.cross_library import (
 )
 from app.discovery.source_urls import parse_url
 from app.discovery.routers.series import _recompute_series_author
-from app.config import ui_error
+from app.config import ui_error, load_settings
 
 logger = logging.getLogger("seshat.discovery")
 
@@ -68,6 +68,7 @@ LEFT JOIN (
 
 _BOOKS_SELECT = (
     "SELECT b.*, bpa.author_id AS author_id, a.name as author_name, s.name as series_name, "
+    "a.language_preferences AS author_language_preferences, s.language_preferences AS series_language_preferences, "
     "COALESCE(st.series_total, 0) as series_total, "
     "COALESCE(st.mainline_total, 0) as mainline_total "
     "FROM books b "
@@ -133,7 +134,8 @@ def _build_books_where(search, author_id, series_id, owned, book_type, mam_statu
 
 _BOOKS_SELECT_X = (
     "SELECT b.*, bpa.author_id AS author_id, a.name as author_name, a.sort_name as author_sort_name, "
-    "s.name as series_name, COALESCE(s.list_missing, 1) as series_list_missing, "
+    "s.name as series_name, a.language_preferences AS author_language_preferences, "
+    "s.language_preferences AS series_language_preferences, COALESCE(s.list_missing, 1) as series_list_missing, 
     "COALESCE(st.series_total, 0) as series_total, "
     "COALESCE(st.mainline_total, 0) as mainline_total "
     "FROM books b "
@@ -250,13 +252,27 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
                 include_hidden, False, hide_short,
             )
             # Missing means unowned and not an unreleased/future title.
-            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND COALESCE(s.list_missing, 1)=1"
+            # Language precedence: series override > primary author override > global.
+            # Empty preference lists mean all languages; unknown book languages remain visible.
+            defaults = load_settings().get("missing_books_default_languages", [])
+            try:
+                default_json = json.dumps(defaults if isinstance(defaults, list) else [])
+            except (TypeError, ValueError):
+                default_json = "[]"
+            pref = "CASE WHEN json_valid(COALESCE(s.language_preferences, a.language_preferences, ?)) THEN COALESCE(s.language_preferences, a.language_preferences, ?) ELSE '[]' END"
+            language_clause = (
+                "(normalize_language(b.language) IS NULL OR " + pref + " = '[]' OR "
+                "EXISTS (SELECT 1 FROM json_each(" + pref + ") AS allowed "
+                "WHERE allowed.value = normalize_language(b.language)))"
+            )
+            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND COALESCE(s.list_missing, 1)=1 AND {language_clause}"
+            query_params = p + [default_json] * 4
             cnt = (await (await db.execute(
                 f"SELECT COUNT(*) c FROM books b "
                 "JOIN book_authors bpa ON bpa.book_id=b.id AND bpa.position=0 "
                 "JOIN authors a ON a.id=bpa.author_id "
                 "LEFT JOIN series s ON b.series_id=s.id "
-                f"WHERE {w}", p,
+                f"WHERE {w}", query_params,
             )).fetchone())["c"]
             d = "DESC" if sort_dir == "desc" else "ASC"
             o = {
@@ -269,7 +285,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
             off = (page - 1) * per_page
             rows = await (await db.execute(
                 f"{_BOOKS_SELECT} WHERE {w} ORDER BY {o} LIMIT ? OFFSET ?",
-                p + [per_page, off],
+                query_params + [per_page, off],
             )).fetchall()
             books = [dict(r) for r in rows]
             await attach_contributors(db, books)
@@ -297,6 +313,17 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     missing_books = [
         book for book in base.get("books", [])
         if not book.get("is_unreleased", 0) and book.get("series_list_missing", 1)
+    ]
+    from app.discovery.language_preferences import language_is_allowed
+    default_languages = load_settings().get("missing_books_default_languages", [])
+    missing_books = [
+        book for book in missing_books
+        if language_is_allowed(
+            book.get("language"),
+            book.get("series_language_preferences"),
+            book.get("author_language_preferences"),
+            default_languages,
+        )
     ]
     filtered = await _apply_tracking_mode_filter(missing_books, content_type)
     off = (page - 1) * per_page
