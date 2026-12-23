@@ -217,3 +217,63 @@ async def test_cross_library_missing_excludes_unreleased_before_tracking_filter(
     assert [book["id"] for book in seen_by_tracking_filter] == [1, 3]
     assert [book["id"] for book in result["books"]] == [1, 3]
     assert result["total"] == 2
+
+@pytest.mark.asyncio
+async def test_active_missing_applies_series_author_and_global_language_precedence(
+    env, monkeypatch,
+):
+    import json
+    from app.discovery.routers import books as books_router
+
+    monkeypatch.setattr(
+        books_router, "load_settings",
+        lambda: {"missing_books_default_languages": ["German"]},
+    )
+    author = await _author("Language Author")
+    series = await _series("Language Series")
+    await _q(
+        "UPDATE authors SET language_preferences=? WHERE id=?",
+        (json.dumps(["English"]), author),
+    )
+    await _q(
+        "UPDATE series SET language_preferences=? WHERE id=?",
+        (json.dumps(["Dutch"]), series),
+    )
+
+    english_author = await _book("Author English", author)
+    dutch_author = await _book("Author Dutch", author)
+    dutch_series = await _book("Series Dutch", author, series_id=series)
+    english_series = await _book("Series English", author, series_id=series)
+    unknown_series = await _book("Series unknown", author, series_id=series)
+    for book_id, language in (
+        (english_author, "English"),
+        (dutch_author, "Dutch"),
+        (dutch_series, "Dutch"),
+        (english_series, "English"),
+    ):
+        await _q("UPDATE books SET language=? WHERE id=?", (language, book_id))
+
+    result = await _missing()
+    assert {book["title"] for book in result["books"]} == {
+        "Author English", "Series Dutch", "Series unknown",
+    }
+
+
+@pytest.mark.asyncio
+async def test_invalid_global_language_default_fails_open(env, monkeypatch):
+    from app.discovery.routers import books as books_router
+
+    monkeypatch.setattr(
+        books_router, "load_settings",
+        lambda: {"missing_books_default_languages": ["Klingon"]},
+    )
+    author = await _author("Invalid Default Author")
+    english = await _book("English remains visible", author)
+    dutch = await _book("Dutch remains visible", author)
+    await _q("UPDATE books SET language='English' WHERE id=?", (english,))
+    await _q("UPDATE books SET language='Dutch' WHERE id=?", (dutch,))
+
+    result = await _missing()
+    assert {book["title"] for book in result["books"]} == {
+        "English remains visible", "Dutch remains visible",
+    }
