@@ -776,6 +776,9 @@ MIGRATIONS = [
     "ALTER TABLE authors ADD COLUMN list_missing INTEGER NOT NULL DEFAULT 1",
     # S6: per-series Missing Books opt-out, parallel to authors.list_missing.
     "ALTER TABLE series ADD COLUMN list_missing INTEGER NOT NULL DEFAULT 1",
+    # Per-author / per-series Missing Books language preference (JSON ISO codes).
+    "ALTER TABLE authors ADD COLUMN language_preferences TEXT",
+    "ALTER TABLE series ADD COLUMN language_preferences TEXT",
 ]
 
 
