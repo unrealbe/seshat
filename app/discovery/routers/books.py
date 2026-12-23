@@ -133,7 +133,7 @@ def _build_books_where(search, author_id, series_id, owned, book_type, mam_statu
 
 _BOOKS_SELECT_X = (
     "SELECT b.*, bpa.author_id AS author_id, a.name as author_name, a.sort_name as author_sort_name, "
-    "s.name as series_name, "
+    "s.name as series_name, COALESCE(s.list_missing, 1) as series_list_missing, "
     "COALESCE(st.series_total, 0) as series_total, "
     "COALESCE(st.mainline_total, 0) as mainline_total "
     "FROM books b "
@@ -250,7 +250,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
                 include_hidden, False, hide_short,
             )
             # Missing means unowned and not an unreleased/future title.
-            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0"
+            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND COALESCE(s.list_missing, 1)=1"
             cnt = (await (await db.execute(
                 f"SELECT COUNT(*) c FROM books b "
                 "JOIN book_authors bpa ON bpa.book_id=b.id AND bpa.position=0 "
@@ -296,7 +296,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     # filtering so the format preference logic sees the same missing set.
     missing_books = [
         book for book in base.get("books", [])
-        if not book.get("is_unreleased", 0)
+        if not book.get("is_unreleased", 0) and book.get("series_list_missing", 1)
     ]
     filtered = await _apply_tracking_mode_filter(missing_books, content_type)
     off = (page - 1) * per_page
