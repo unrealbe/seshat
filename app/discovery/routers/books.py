@@ -516,7 +516,7 @@ async def get_hidden(search: str = Query(None), sort: str = Query("title"), sort
     (one Hidden-page chip covers "split,sampler,listing").
     """
     c = ["b.hidden=1"]; p: list = []
-    seshat_reasons = sorted(_filters.FILTER_REASONS | {_filters.AUTHOR_OFF})
+    seshat_reasons = sorted(_filters.FILTER_REASONS | {_filters.AUTHOR_OFF, _filters.SERIES_OFF})
     if filtered is True:
         c.append(f"b.hidden_reason IN ({','.join('?' * len(seshat_reasons))})")
         p.extend(seshat_reasons)
