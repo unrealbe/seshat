@@ -7,37 +7,8 @@ never classified as a mismatch by the filtering layer.
 from __future__ import annotations
 
 import json
-import re
 
-from app.config import LANGUAGE_OPTIONS
 from app.discovery.language import normalize_language as _normalize_book_language
-
-_NAME_TO_CODE = {
-    "afrikaans": "af", "albanian": "sq", "arabic": "ar", "armenian": "hy",
-    "basque": "eu", "bengali": "bn", "bulgarian": "bg", "catalan": "ca",
-    "chinese": "zh", "croatian": "hr", "czech": "cs", "danish": "da",
-    "dutch": "nl", "nederlands": "nl", "english": "en", "estonian": "et",
-    "filipino": "tl", "finnish": "fi", "french": "fr", "galician": "gl",
-    "georgian": "ka", "german": "de", "greek": "el", "gujarati": "gu",
-    "hebrew": "he", "hindi": "hi", "hungarian": "hu", "icelandic": "is",
-    "indonesian": "id", "irish": "ga", "italian": "it", "japanese": "ja",
-    "kannada": "kn", "korean": "ko", "latin": "la", "latvian": "lv",
-    "lithuanian": "lt", "macedonian": "mk", "malay": "ms",
-    "malayalam": "ml", "maltese": "mt", "marathi": "mr", "mongolian": "mn",
-    "norwegian": "no", "persian": "fa", "polish": "pl", "portuguese": "pt",
-    "punjabi": "pa", "romanian": "ro", "russian": "ru", "serbian": "sr",
-    "slovak": "sk", "slovenian": "sl", "spanish": "es", "swahili": "sw",
-    "swedish": "sv", "tamil": "ta", "telugu": "te", "thai": "th",
-    "turkish": "tr", "ukrainian": "uk", "urdu": "ur", "vietnamese": "vi",
-    "welsh": "cy",
-}
-_ALIASES = {
-    "dut": "nl", "nld": "nl", "eng": "en", "fre": "fr", "fra": "fr",
-    "ger": "de", "deu": "de", "spa": "es", "ita": "it", "por": "pt",
-    "jpn": "ja", "chi": "zh", "zho": "zh", "nob": "no", "nor": "no",
-}
-_VALID_CODES = set(_NAME_TO_CODE.values()) | set(_ALIASES.values())
-
 
 def normalize_language(value: object) -> str | None:
     """Use Seshat's canonical source-language normalizer."""
