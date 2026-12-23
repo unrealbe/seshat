@@ -11,6 +11,7 @@
 // shared via a hook. Kept additive while we iterate; eligible for
 // a useBooksPageData() extraction in a follow-up.
 import { useState } from "react";
+import { api } from "../api";
 import { useTheme } from "../theme";
 import { useBookSidebar } from "../hooks/useBookSidebar";
 import { useMamEnabled } from "../hooks/useMamEnabled";
@@ -77,6 +78,38 @@ export default function MobileBooksPage({
   const mamOn = useMamEnabled();
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const [sortSheet, setSortSheet] = useState(false);
+  const [selMode, setSelMode] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const toggleSelected = (id: number) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const selectVisible = () => setSelected((prev) => new Set([...prev, ...bks.map((b) => b.id)]));
+  const bulkHideOrRestore = async () => {
+    if (!selected.size) return;
+    const restoring = apiPath === "/discovery/books/hidden";
+    const verb = restoring ? "Restore" : "Hide";
+    if (!window.confirm(`${verb} ${selected.size} selected book(s)?`)) return;
+    setBulkBusy(true);
+    try {
+      const endpoint = restoring ? "/discovery/books/bulk-unhide" : "/discovery/books/bulk-hide";
+      const result = await api.post<{ count?: number; error?: string }>(endpoint, {
+        book_ids: [...selected],
+      });
+      if (result.error) throw new Error(result.error);
+      toast.success(`${verb === "Hide" ? "Hidden" : "Restored"} ${result.count ?? selected.size} book(s)`);
+      setSelected(new Set());
+      setSelMode(false);
+      await load(1);
+    } catch (e) {
+      toast.error((e as Error).message || `Could not ${verb.toLowerCase()} books`);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
   const selectedMissingSeries = seriesOptions.find((s) => String(s.id) === seriesFilter);
 
 
@@ -102,6 +135,47 @@ export default function MobileBooksPage({
         <span style={{ fontSize: 13, color: t.td }}>
           {ld ? "…" : `${total.toLocaleString()} total`}
         </span>
+      </div>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <button
+          onClick={() => {
+            setSelMode((value) => !value);
+            if (selMode) setSelected(new Set());
+          }}
+          style={{
+            padding: "8px 12px", borderRadius: 8,
+            border: `1px solid ${t.border}`, background: selMode ? t.accent + "22" : t.bg2,
+            color: selMode ? t.accent : t.text, fontSize: 13, fontWeight: 600,
+          }}
+        >
+          {selMode ? "Cancel selection" : "Select books"}
+        </button>
+        {selMode ? (
+          <>
+            <span style={{ fontSize: 12, color: t.tg }}>{selected.size} selected across pages</span>
+            <button onClick={selectVisible} disabled={bulkBusy || ld} style={{ padding: "8px 10px" }}>
+              Select this page
+            </button>
+            {selected.size > 0 ? (
+              <button
+                onClick={bulkHideOrRestore}
+                disabled={bulkBusy}
+                style={{
+                  padding: "8px 12px", borderRadius: 8, border: "none",
+                  background: t.accent, color: "#fff", fontWeight: 700,
+                }}
+              >
+                {bulkBusy ? "Working…" : apiPath === "/discovery/books/hidden" ? "Restore selected" : "Hide selected"}
+              </button>
+            ) : null}
+            {selected.size > 0 ? (
+              <button onClick={() => setSelected(new Set())} disabled={bulkBusy} style={{ padding: "8px 10px" }}>
+                Clear
+              </button>
+            ) : null}
+          </>
+        ) : null}
       </div>
 
       {/* Search */}
@@ -319,13 +393,25 @@ export default function MobileBooksPage({
         }}
       >
         {bks.map((b) => (
-          <MobileBookCard
-            key={b.id}
-            book={b}
-            onClick={() => setSb(b)}
-            showAuthor={showAuthor}
-            showMamLink={mamOn}
-          />
+          <div key={b.id} style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
+            {selMode ? (
+              <input
+                type="checkbox"
+                aria-label={`Select ${b.title}`}
+                checked={selected.has(b.id)}
+                onChange={() => toggleSelected(b.id)}
+                style={{ width: 22, flexShrink: 0, alignSelf: "center" }}
+              />
+            ) : null}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <MobileBookCard
+                book={b}
+                onClick={() => setSb(b)}
+                showAuthor={showAuthor}
+                showMamLink={mamOn}
+              />
+            </div>
+          </div>
         ))}
       </div>
 
