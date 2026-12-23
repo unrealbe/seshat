@@ -184,6 +184,40 @@ class TestBackfill:
         assert u1 == 1
         assert u2 == 0  # row already populated, second pass is no-op
 
+    @pytest.mark.asyncio
+    async def test_commits_each_successful_batch(self, disc_db, tmp_path, monkeypatch):
+        cover = tmp_path / "shared.jpg"
+        cover.write_bytes(_make_jpeg_bytes())
+        for book_id in range(30, 35):
+            await disc_db.execute(
+                "INSERT INTO books (id, title, source, owned, cover_path) "
+                "VALUES (?, 'X', 'calibre', 1, ?)",
+                (book_id, str(cover)),
+            )
+            await disc_db.execute(
+                "INSERT OR IGNORE INTO book_authors (book_id, author_id, position) "
+                "VALUES (?, 1, 0)",
+                (book_id,),
+            )
+        await disc_db.commit()
+
+        original_commit = disc_db.commit
+        commit_count = 0
+
+        async def counted_commit():
+            nonlocal commit_count
+            commit_count += 1
+            await original_commit()
+
+        monkeypatch.setattr(disc_db, "commit", counted_commit)
+
+        updated, skipped = await cph.backfill_cover_phashes_from_paths(
+            disc_db, batch_size=2,
+        )
+
+        assert (updated, skipped) == (5, 0)
+        assert commit_count == 3  # batches of 2, 2, and 1
+
 
 # ─── The cookie goes only to MAM cover paths (audit L1-07) ──────
 
