@@ -101,8 +101,11 @@ describe("useBooksList", () => {
 
   it("loads missing-book author/series choices and applies both filters in the active library", async () => {
     mockGet.mockImplementation(async (u: string) => {
+      if (u.includes("list_missing=false")) {
+        return { authors: [{ id: 13, name: "Ignored Author", missing_count: 0, list_missing: 0 }] };
+      }
       if (u.startsWith("/discovery/authors?")) {
-        return { authors: [{ id: 12, name: "Author One", missing_count: 7 }] };
+        return { authors: [{ id: 12, name: "Author One", missing_count: 7, list_missing: 1 }] };
       }
       if (u.startsWith("/discovery/series?")) {
         return { series: [{ id: 34, name: "Series One", missing_count: 3, list_missing: 1 }] };
@@ -113,9 +116,10 @@ describe("useBooksList", () => {
     const { result } = renderHook(() => useBooksList({
       ...base, showFormatTabs: false, showMissingFilters: true,
     }));
-    await waitFor(() => expect(result.current.authorOptions).toHaveLength(1));
+    await waitFor(() => expect(result.current.authorOptions).toHaveLength(2));
     expect(result.current.seriesOptions).toHaveLength(1);
     expect(gets()).toContain("/discovery/authors?has_missing=true&sort=missing&sort_dir=desc");
+    expect(gets()).toContain("/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc");
     expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000");
     expect(lastGet()).toBe("/discovery/missing?search=&sort=title&per_page=60&page=1");
 
@@ -128,6 +132,10 @@ describe("useBooksList", () => {
     ));
 
     mockPut.mockResolvedValue({ on: false, hidden: 3 });
+    await act(async () => {
+      await result.current.toggleAuthorListMissing(13, true);
+    });
+    expect(mockPut).toHaveBeenCalledWith("/discovery/authors/13/list-missing", { on: true });
     await act(async () => {
       await result.current.toggleSeriesListMissing(34, false);
     });
