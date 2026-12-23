@@ -115,13 +115,14 @@ function DesktopBooksPage({
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup, hiddenCounts,
     showShortFilter, hideShort, setHideShort,
     authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
-    authorOptions, seriesOptions,
+    authorOptions, seriesOptions, toggleSeriesListMissing,
   } = useBooksList({
     title, apiPath, extraParams, showFormatTabs, showOwnedFilter, showMissingFilters, sortDir,
     sortOverride: grp === "author" ? "author" : grp === "series" ? "series" : undefined,
     perPage: isGrouped ? 5000 : 60,
   });
   const { sb, sbClosing, closeSb, openSb, toggleSb } = useBookSidebar();
+  const selectedMissingSeries = seriesOptions.find((s) => String(s.id) === seriesFilter);
   const [allCollapsed, setAllCollapsed] = useState(false);
   const [showExp, setShowExp] = useState(false);
   const mamOn = useMamEnabled();
@@ -644,10 +645,32 @@ function DesktopBooksPage({
                   <option value="">All series</option>
                   {seriesOptions.map((s) => (
                     <option key={s.id} value={String(s.id)}>
-                      {s.name} ({s.missing_count})
+                      {s.name} {s.list_missing ? `(${s.missing_count})` : "(ignored)"}
                     </option>
                   ))}
                 </select>
+                {selectedMissingSeries ? (
+                  <Btn
+                    size="sm"
+                    variant={selectedMissingSeries.list_missing ? "default" : "accent"}
+                    onClick={async () => {
+                      const nextOn = !selectedMissingSeries.list_missing;
+                      if (!nextOn && !confirm(
+                        `Stop listing missing books in "${selectedMissingSeries.name}"? Existing missing books will move to Hidden and can be restored here.`,
+                      )) return;
+                      try {
+                        await toggleSeriesListMissing(selectedMissingSeries.id, nextOn);
+                        setPg(1);
+                        toast.success(nextOn ? "Series restored to Missing Books" : "Series hidden from Missing Books");
+                      } catch (e) {
+                        toast.error((e as Error).message || "Could not update series");
+                      }
+                    }}
+                    title={selectedMissingSeries.list_missing ? "Ignore this entire series" : "Restore this series"}
+                  >
+                    {selectedMissingSeries.list_missing ? "Ignore series" : "Restore series"}
+                  </Btn>
+                ) : null}
               </>
             ) : null}
             {!isGrouped && (
