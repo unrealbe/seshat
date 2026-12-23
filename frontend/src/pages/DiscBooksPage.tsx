@@ -628,6 +628,7 @@ function DesktopBooksPage({
                   ))}
                 </select>
                 {selectedMissingAuthor ? (
+                <>
                   <Btn
                     size="sm"
                     variant={selectedMissingAuthor.list_missing ? "default" : "accent"}
@@ -662,7 +663,8 @@ function DesktopBooksPage({
                       }}>
                     Languages: {selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(", ") || "All" : "Inherit"}
                   </Btn>
-                ) : null}
+                                </>
+              ) : null}
                 <select
                   aria-label="Filter missing books by series"
                   value={seriesFilter}
@@ -688,6 +690,7 @@ function DesktopBooksPage({
                   ))}
                 </select>
                 {selectedMissingSeries ? (
+                <>
                   <Btn
                     size="sm"
                     variant={selectedMissingSeries.list_missing ? "default" : "accent"}
@@ -722,7 +725,8 @@ function DesktopBooksPage({
                       }}>
                     Languages: {selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(", ") || "All" : "Inherit"}
                   </Btn>
-                ) : null}
+                                </>
+              ) : null}
               </>
             ) : null}
             {!isGrouped && (
