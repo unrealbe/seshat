@@ -36,6 +36,7 @@ export interface MobileBooksPageProps {
   showAuthor?: boolean;
   showFormatTabs?: boolean;
   showOwnedFilter?: boolean;
+  showMissingFilters?: boolean;
 }
 
 const SORT_OPTIONS: { value: string; label: string }[] = [
@@ -61,6 +62,7 @@ export default function MobileBooksPage({
   showAuthor = true,
   showFormatTabs = true,
   showOwnedFilter = false,
+  showMissingFilters = false,
 }: MobileBooksPageProps) {
   const t = useTheme();
   const {
@@ -68,7 +70,9 @@ export default function MobileBooksPage({
     q, setQ, sort, setSort, fmt, setFmt, mamFilter, setMamFilter, ownedFilter, setOwnedFilter,
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup, hiddenCounts,
     showShortFilter, hideShort, setHideShort,
-  } = useBooksList({ title, apiPath, extraParams, showFormatTabs, showOwnedFilter });
+    authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
+    authorOptions, seriesOptions,
+  } = useBooksList({ title, apiPath, extraParams, showFormatTabs, showOwnedFilter, showMissingFilters });
   const mamOn = useMamEnabled();
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const [sortSheet, setSortSheet] = useState(false);
@@ -126,6 +130,45 @@ export default function MobileBooksPage({
           ) : undefined
         }
       />
+
+      {showMissingFilters ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <select
+            aria-label="Filter missing books by author"
+            value={authorFilter}
+            onChange={(e) => setAuthorFilter(e.target.value)}
+            style={{
+              width: "100%", padding: "10px 12px", borderRadius: 8,
+              border: `1px solid ${t.border}`, background: t.bg2,
+              color: t.text, fontSize: 14,
+            }}
+          >
+            <option value="">All authors</option>
+            {authorOptions.map((a) => (
+              <option key={a.id} value={String(a.id)}>
+                {a.name} ({a.missing_count})
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter missing books by series"
+            value={seriesFilter}
+            onChange={(e) => setSeriesFilter(e.target.value)}
+            style={{
+              width: "100%", padding: "10px 12px", borderRadius: 8,
+              border: `1px solid ${t.border}`, background: t.bg2,
+              color: t.text, fontSize: 14,
+            }}
+          >
+            <option value="">All series</option>
+            {seriesOptions.map((s) => (
+              <option key={s.id} value={String(s.id)}>
+                {s.name} ({s.missing_count})
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
 
       {/* Format tabs (Ebook/Audiobook/All) */}
       {showFormatTabs && (
