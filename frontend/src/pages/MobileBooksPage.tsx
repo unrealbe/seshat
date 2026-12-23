@@ -73,7 +73,7 @@ export default function MobileBooksPage({
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup, hiddenCounts,
     showShortFilter, hideShort, setHideShort,
     authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
-    authorOptions, seriesOptions, toggleSeriesListMissing,
+    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,
   } = useBooksList({ title, apiPath, extraParams, showFormatTabs, showOwnedFilter, showMissingFilters });
   const mamOn = useMamEnabled();
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
@@ -111,6 +111,7 @@ export default function MobileBooksPage({
     }
   };
   const selectedMissingSeries = seriesOptions.find((s) => String(s.id) === seriesFilter);
+  const selectedMissingAuthor = authorOptions.find((a) => String(a.id) === authorFilter);
 
 
 
@@ -222,10 +223,34 @@ export default function MobileBooksPage({
             <option value="">All authors</option>
             {authorOptions.map((a) => (
               <option key={a.id} value={String(a.id)}>
-                {a.name} ({a.missing_count})
+                {a.name} {a.list_missing ? `(${a.missing_count})` : "(ignored)"}
               </option>
             ))}
           </select>
+          {selectedMissingAuthor ? (
+            <button
+              onClick={async () => {
+                const nextOn = !selectedMissingAuthor.list_missing;
+                if (!nextOn && !window.confirm(
+                  `Stop listing missing books for "${selectedMissingAuthor.name}"? Existing missing books will move to Hidden and can be restored here.`,
+                )) return;
+                try {
+                  await toggleAuthorListMissing(selectedMissingAuthor.id, nextOn);
+                  toast.success(nextOn ? "Author restored to Missing Books" : "Author hidden from Missing Books");
+                } catch (e) {
+                  toast.error((e as Error).message || "Could not update author");
+                }
+              }}
+              style={{
+                width: "100%", padding: "10px 12px", borderRadius: 8,
+                border: `1px solid ${t.border}`, background: t.bg2,
+                color: selectedMissingAuthor.list_missing ? t.text : t.accent,
+                fontSize: 14, fontWeight: 600, cursor: "pointer",
+              }}
+            >
+              {selectedMissingAuthor.list_missing ? "Ignore author" : "Restore author"}
+            </button>
+          ) : null}
           <select
             aria-label="Filter missing books by series"
             value={seriesFilter}
