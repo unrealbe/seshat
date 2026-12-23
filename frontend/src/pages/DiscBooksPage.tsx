@@ -52,6 +52,7 @@ interface BooksPageProps {
   // books (Mark's UAT canary: 19 owned books bulk-hidden by mistake,
   // no way to surface them without scrolling past discovered misses).
   showOwnedFilter?: boolean;
+  showMissingFilters?: boolean;
 }
 
 // Bulk-action response shapes. All of them may carry an `error` string
@@ -96,6 +97,7 @@ function DesktopBooksPage({
   exportFilter,
   showFormatTabs = true,
   showOwnedFilter = false,
+  showMissingFilters = false,
 }: BooksPageProps) {
   const t = useTheme();
   const [vm, setVm] = usePersist<ViewMode>(`bp_${title}_vm`, "grid");
@@ -112,8 +114,10 @@ function DesktopBooksPage({
     q, setQ, sort, setSort, fmt, setFmt, mamFilter, setMamFilter, ownedFilter, setOwnedFilter,
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup, hiddenCounts,
     showShortFilter, hideShort, setHideShort,
+    authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
+    authorOptions, seriesOptions,
   } = useBooksList({
-    title, apiPath, extraParams, showFormatTabs, showOwnedFilter, sortDir,
+    title, apiPath, extraParams, showFormatTabs, showOwnedFilter, showMissingFilters, sortDir,
     sortOverride: grp === "author" ? "author" : grp === "series" ? "series" : undefined,
     perPage: isGrouped ? 5000 : 60,
   });
@@ -594,6 +598,58 @@ function DesktopBooksPage({
                 setPg(1);
               }}
             />
+            {showMissingFilters ? (
+              <>
+                <select
+                  aria-label="Filter missing books by author"
+                  value={authorFilter}
+                  onChange={(e) => {
+                    setAuthorFilter(e.target.value);
+                    setPg(1);
+                  }}
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: `1px solid ${t.border}`,
+                    background: t.inp,
+                    color: t.text2,
+                    fontSize: 12,
+                    maxWidth: 220,
+                  }}
+                >
+                  <option value="">All authors</option>
+                  {authorOptions.map((a) => (
+                    <option key={a.id} value={String(a.id)}>
+                      {a.name} ({a.missing_count})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter missing books by series"
+                  value={seriesFilter}
+                  onChange={(e) => {
+                    setSeriesFilter(e.target.value);
+                    setPg(1);
+                  }}
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: `1px solid ${t.border}`,
+                    background: t.inp,
+                    color: t.text2,
+                    fontSize: 12,
+                    maxWidth: 220,
+                  }}
+                >
+                  <option value="">All series</option>
+                  {seriesOptions.map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      {s.name} ({s.missing_count})
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
             {!isGrouped && (
               <>
                 <select
