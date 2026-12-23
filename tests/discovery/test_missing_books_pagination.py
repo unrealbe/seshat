@@ -112,6 +112,24 @@ async def test_missing_books_author_and_series_filters_apply_before_pagination(e
 
 
 @pytest.mark.asyncio
+async def test_authors_can_be_queried_by_missing_list_preference(env):
+    from app.discovery.routers.authors import get_authors
+
+    active = await _author("Active Author")
+    ignored = await _author("Ignored Author")
+    await _q("UPDATE authors SET list_missing=0 WHERE id=?", (ignored,))
+
+    result = await get_authors(
+        search=None, sort="name", sort_dir="asc", has_missing=None,
+        book_type=None, include_orphans=True, content_type=None,
+        list_missing=False,
+    )
+    ids = {author["id"] for author in result["authors"]}
+    assert ignored in ids
+    assert active not in ids
+
+
+@pytest.mark.asyncio
 async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
     from app.discovery.routers.series import (
         get_series_list_missing, put_series_list_missing,
