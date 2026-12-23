@@ -267,7 +267,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
             language_clause = (
                 "(normalize_language(b.language) IS NULL OR " + pref + " = '[]' OR "
                 "EXISTS (SELECT 1 FROM json_each(" + pref + ") AS allowed "
-                "WHERE allowed.value = normalize_language(b.language)))"
+                "WHERE normalize_language(allowed.value) = normalize_language(b.language)))"
             )
             w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND COALESCE(s.list_missing, 1)=1 AND {language_clause}"
             query_params = p + [default_json] * 4
