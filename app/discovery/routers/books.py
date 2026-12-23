@@ -135,7 +135,7 @@ def _build_books_where(search, author_id, series_id, owned, book_type, mam_statu
 _BOOKS_SELECT_X = (
     "SELECT b.*, bpa.author_id AS author_id, a.name as author_name, a.sort_name as author_sort_name, "
     "s.name as series_name, a.language_preferences AS author_language_preferences, "
-    "s.language_preferences AS series_language_preferences, COALESCE(s.list_missing, 1) as series_list_missing, 
+    "s.language_preferences AS series_language_preferences, COALESCE(s.list_missing, 1) as series_list_missing, "
     "COALESCE(st.series_total, 0) as series_total, "
     "COALESCE(st.mainline_total, 0) as mainline_total "
     "FROM books b "
