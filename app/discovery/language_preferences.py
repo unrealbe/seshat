@@ -10,6 +10,7 @@ import json
 import re
 
 from app.config import LANGUAGE_OPTIONS
+from app.discovery.language import normalize_language as _normalize_book_language
 
 _NAME_TO_CODE = {
     "afrikaans": "af", "albanian": "sq", "arabic": "ar", "armenian": "hy",
@@ -39,10 +40,8 @@ _VALID_CODES = set(_NAME_TO_CODE.values()) | set(_ALIASES.values())
 
 
 def normalize_language(value: object) -> str | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    raw = re.sub(r"[^a-z]", "", value.strip().lower())
-    return _ALIASES.get(raw, _NAME_TO_CODE.get(raw, raw if raw in _VALID_CODES else None))
+    """Use Seshat's canonical source-language normalizer."""
+    return _normalize_book_language(value)
 
 
 def normalize_preferences(value: object) -> list[str] | None:
