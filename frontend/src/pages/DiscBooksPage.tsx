@@ -647,18 +647,20 @@ function DesktopBooksPage({
                     title={selectedMissingAuthor.list_missing ? "Ignore this author" : "Restore this author"}
                   >
                     {selectedMissingAuthor.list_missing ? "Ignore author" : "Restore author"}
-                    <button
-                      onClick={async () => {
+
+                  </Btn>
+                  <Btn size="sm" variant="default" onClick={async () => {
                         const raw = window.prompt("Allowed languages (ISO codes, comma-separated). Enter 'inherit' to use the global default; leave blank to allow all.", selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(",") : "inherit");
                         if (raw === null) return;
                         const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
-                        try { await setAuthorLanguagePreferences(selectedMissingAuthor.id, languages); toast.success("Author language preference saved"); }
-                        catch (e) { toast.error((e as Error).message || "Could not save language preference"); }
-                      } 
-                      style={{ marginTop: 6 }}
-                    >
-                      Languages: {selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(", ") || "All" : "Inherit"}
-                    </button>
+                        try {
+                          await setAuthorLanguagePreferences(selectedMissingAuthor.id, languages);
+                          toast.success("Author language preference saved");
+                        } catch (e) {
+                          toast.error((e as Error).message || "Could not save language preference");
+                        }
+                      }}>
+                    Languages: {selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(", ") || "All" : "Inherit"}
                   </Btn>
                 ) : null}
                 <select
@@ -705,18 +707,20 @@ function DesktopBooksPage({
                     title={selectedMissingSeries.list_missing ? "Ignore this entire series" : "Restore this series"}
                   >
                     {selectedMissingSeries.list_missing ? "Ignore series" : "Restore series"}
-                    <button
-                      onClick={async () => {
+
+                  </Btn>
+                  <Btn size="sm" variant="default" onClick={async () => {
                         const raw = window.prompt("Allowed languages (ISO codes, comma-separated). Enter 'inherit' to use the author's preference; leave blank to allow all.", selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(",") : "inherit");
                         if (raw === null) return;
                         const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
-                        try { await setSeriesLanguagePreferences(selectedMissingSeries.id, languages); toast.success("Series language preference saved"); }
-                        catch (e) { toast.error((e as Error).message || "Could not save language preference"); }
-                      } 
-                      style={{ marginTop: 6 }}
-                    >
-                      Languages: {selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(", ") || "All" : "Inherit"}
-                    </button>
+                        try {
+                          await setSeriesLanguagePreferences(selectedMissingSeries.id, languages);
+                          toast.success("Series language preference saved");
+                        } catch (e) {
+                          toast.error((e as Error).message || "Could not save language preference");
+                        }
+                      }}>
+                    Languages: {selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(", ") || "All" : "Inherit"}
                   </Btn>
                 ) : null}
               </>
