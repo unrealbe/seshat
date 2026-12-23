@@ -1,4 +1,4 @@
-""""Per-library cover_phash management — backfill + lazy compute.
+"""Per-library cover_phash management — backfill + lazy compute.
 
 Sits between the per-library `books` table (where `cover_phash` lives)
 and the pure pHash helpers in `app/mam/cover_hash.py`. Handles the
