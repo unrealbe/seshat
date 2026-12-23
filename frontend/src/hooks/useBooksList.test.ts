@@ -97,6 +97,35 @@ describe("useBooksList", () => {
     expect(lastGet()).toBe("/discovery/upcoming?search=&sort=title&per_page=60&page=1&content_type=all");
   });
 
+  it("loads missing-book author/series choices and applies both filters in the active library", async () => {
+    mockGet.mockImplementation(async (u: string) => {
+      if (u.startsWith("/discovery/authors?")) {
+        return { authors: [{ id: 12, name: "Author One", missing_count: 7 }] };
+      }
+      if (u.startsWith("/discovery/series?")) {
+        return { series: [{ id: 34, name: "Series One", missing_count: 3 }] };
+      }
+      return { books: [{ id: 1, title: "A" }], total: 1 };
+    });
+
+    const { result } = renderHook(() => useBooksList({
+      ...base, showFormatTabs: false, showMissingFilters: true,
+    }));
+    await waitFor(() => expect(result.current.authorOptions).toHaveLength(1));
+    expect(result.current.seriesOptions).toHaveLength(1);
+    expect(gets()).toContain("/discovery/authors?has_missing=true&sort=missing&sort_dir=desc");
+    expect(gets()).toContain("/discovery/series?has_missing=true&sort=missing&sort_dir=desc&limit=10000");
+    expect(lastGet()).toBe("/discovery/missing?search=&sort=title&per_page=60&page=1");
+
+    act(() => {
+      result.current.setAuthorFilter("12");
+      result.current.setSeriesFilter("34");
+    });
+    await waitFor(() => expect(lastGet()).toBe(
+      "/discovery/missing?search=&sort=title&author_id=12&series_id=34&per_page=60&page=1",
+    ));
+  });
+
   it("keeps search / sort / filters per page title", async () => {
     const a = renderHook(() => useBooksList(base));
     await waitFor(() => expect(a.result.current.ld).toBe(false));
