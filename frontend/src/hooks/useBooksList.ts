@@ -36,6 +36,7 @@ export interface UseBooksListOptions {
 
 export function useBooksList({
   title, apiPath, extraParams, showFormatTabs, showOwnedFilter, sortOverride, sortDir, perPage = 60,
+  showMissingFilters = false,
 }: UseBooksListOptions) {
   const [bks, setBks] = useState<Book[]>([]);
   const [total, setTotal] = useState(0);
