@@ -496,7 +496,7 @@ async def get_hidden_reasons(content_type: str = Query(None)):
             await db.close()
     counts: dict[str, int] = {}
     for r in rows:
-        key = r["reason"] if r["reason"] in (_filters.FILTER_REASONS | {_filters.AUTHOR_OFF}) else "mine"
+        key = r["reason"] if r["reason"] in (_filters.FILTER_REASONS | {_filters.AUTHOR_OFF, _filters.SERIES_OFF}) else "mine"
         counts[key] = counts.get(key, 0) + int(r["n"])
     return {"counts": counts}
 
