@@ -112,6 +112,60 @@ async def test_missing_books_author_and_series_filters_apply_before_pagination(e
 
 
 @pytest.mark.asyncio
+async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
+    from app.discovery.routers.series import (
+        get_series_list_missing, put_series_list_missing,
+    )
+
+    author = await _author("Series Switch Author")
+    sid = await _series("Series Switch")
+    visible = await _book("Visible missing", author, series_id=sid)
+    owned = await _book("Owned copy", author, series_id=sid, owned=1)
+    manual = await _book("Manually hidden", author, series_id=sid)
+    await _q("UPDATE books SET hidden=1 WHERE id=?", (manual,))
+    future = await _book("Future release", author, series_id=sid)
+    await _q("UPDATE books SET is_unreleased=1 WHERE id=?", (future,))
+
+    before = await get_series_list_missing(sid)
+    assert before["on"] is True
+    assert before["missing"] == 1
+
+    hidden = await put_series_list_missing(sid, {"on": False})
+    assert hidden["hidden"] == 1
+    assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (visible,),
+    ))[0] == (1, "series_off")
+    assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (manual,),
+    ))[0] == (1, None)
+    assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (owned,),
+    ))[0] == (0, None)
+    assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (future,),
+    ))[0] == (0, None)
+
+    # New rows assigned to an ignored series stay out of Missing Books
+    # even if they arrive after the initial hide operation.
+    added_later = await _book("Discovered later", author, series_id=sid)
+    assert (await _missing(series_id=sid))["total"] == 0
+    assert (await get_series_list_missing(sid))["on"] is False
+
+    restored = await put_series_list_missing(sid, {"on": True})
+    assert restored["shown"] == 1
+    assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (visible,),
+    ))[0] == (0, None)
+    assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (manual,),
+    ))[0] == (1, None)
+    assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (added_later,),
+    ))[0] == (0, None)
+    assert (await _missing(series_id=sid))["total"] == 2
+
+
+@pytest.mark.asyncio
 async def test_cross_library_missing_excludes_unreleased_before_tracking_filter(
     monkeypatch,
 ):
@@ -124,6 +178,7 @@ async def test_cross_library_missing_excludes_unreleased_before_tracking_filter(
                 {"id": 1, "title": "Released", "is_unreleased": 0},
                 {"id": 2, "title": "Future", "is_unreleased": 1},
                 {"id": 3, "title": "Legacy null", "is_unreleased": None},
+                {"id": 4, "title": "Ignored series", "is_unreleased": 0, "series_list_missing": 0},
             ],
             "total": 3,
         }
