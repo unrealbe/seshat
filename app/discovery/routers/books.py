@@ -255,10 +255,14 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
             # Language precedence: series override > primary author override > global.
             # Empty preference lists mean all languages; unknown book languages remain visible.
             defaults = load_settings().get("missing_books_default_languages", [])
+            from app.discovery.language_preferences import normalize_preferences
             try:
-                default_json = json.dumps(defaults if isinstance(defaults, list) else [])
-            except (TypeError, ValueError):
-                default_json = "[]"
+                normalized_defaults = normalize_preferences(defaults)
+            except ValueError:
+                # Fail open: a malformed global preference must never hide
+                # every known-language book from Missing Books.
+                normalized_defaults = []
+            default_json = json.dumps(normalized_defaults or [])
             pref = "CASE WHEN json_valid(COALESCE(s.language_preferences, a.language_preferences, ?)) THEN COALESCE(s.language_preferences, a.language_preferences, ?) ELSE '[]' END"
             language_clause = (
                 "(normalize_language(b.language) IS NULL OR " + pref + " = '[]' OR "
