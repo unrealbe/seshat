@@ -774,6 +774,8 @@ MIGRATIONS = [
     # S5 (D6 / F8 / C7): the per-author "list missing books" switch; off,
     # scans skip the author and their missing books are hidden `author_off`.
     "ALTER TABLE authors ADD COLUMN list_missing INTEGER NOT NULL DEFAULT 1",
+    # S6: per-series Missing Books opt-out, parallel to authors.list_missing.
+    "ALTER TABLE series ADD COLUMN list_missing INTEGER NOT NULL DEFAULT 1",
 ]
 
 
