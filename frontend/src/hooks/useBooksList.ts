@@ -58,8 +58,8 @@ export function useBooksList({
   const [reasonCounts, setReasonCounts] = useState<Record<string, number>>({});
   const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
   const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
-  const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number }[]>([]);
-  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number }[]>([]);
+  const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
+  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
 
   // Load filter choices independently of the paginated book list.
   // Include ignored series so the user can restore them from this page.
@@ -75,7 +75,7 @@ export function useBooksList({
         "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
       ),
     ]);
-    const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number }>();
+    const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }>();
     for (const author of [...(authors.authors ?? []), ...(ignoredAuthors.authors ?? [])]) {
       mergedAuthors.set(author.id, author);
     }
@@ -159,6 +159,20 @@ export function useBooksList({
     await load(1);
   };
 
+  /** Set an author override; null inherits global defaults and [] allows all. */
+  const setAuthorLanguagePreferences = async (authorId: number, languages: string[] | null) => {
+    await api.put(`/discovery/authors/${authorId}/language-preferences`, { languages });
+    await refreshMissingOptions();
+    await load(1);
+  };
+
+  /** Set a series override; null inherits its author's preference and [] allows all. */
+  const setSeriesLanguagePreferences = async (seriesId: number, languages: string[] | null) => {
+    await api.put(`/discovery/series/${seriesId}/language-preferences`, { languages });
+    await refreshMissingOptions();
+    await load(1);
+  };
+
   /** Hide / unhide / dismiss / delete a book, then reload the current page. */
   const onAction = async (act: BookAction, id: number, slug?: string) => {
     if (act === "hide") await api.post(`/discovery/books/${id}/hide${slugQuery(slug)}`);
@@ -175,6 +189,6 @@ export function useBooksList({
     hiddenCounts: hiddenCounts(reasonCounts),
     showShortFilter, hideShort, setHideShort,
     authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
-    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,
+    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,\n    setAuthorLanguagePreferences, setSeriesLanguagePreferences,
   };
 }
