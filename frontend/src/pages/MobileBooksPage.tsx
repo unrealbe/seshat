@@ -422,8 +422,8 @@ export default function MobileBooksPage({
         }}
       >
         {bks.map((b) => (
-          <div key={b.id} style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
-            {selMode ? (
+          selMode ? (
+            <div key={b.id} style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
               <input
                 type="checkbox"
                 aria-label={`Select ${b.title}`}
@@ -431,16 +431,24 @@ export default function MobileBooksPage({
                 onChange={() => toggleSelected(b.id)}
                 style={{ width: 22, flexShrink: 0, alignSelf: "center" }}
               />
-            ) : null}
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <MobileBookCard
-                book={b}
-                onClick={() => setSb(b)}
-                showAuthor={showAuthor}
-                showMamLink={mamOn}
-              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <MobileBookCard
+                  book={b}
+                  onClick={() => setSb(b)}
+                  showAuthor={showAuthor}
+                  showMamLink={mamOn}
+                />
+              </div>
             </div>
-          </div>
+          ) : (
+            <MobileBookCard
+              key={b.id}
+              book={b}
+              onClick={() => setSb(b)}
+              showAuthor={showAuthor}
+              showMamLink={mamOn}
+            />
+          )
         ))}
       </div>
 
