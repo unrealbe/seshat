@@ -801,6 +801,8 @@ async def get_db(slug=None) -> aiosqlite.Connection:
     # WAL mode keeps READERS unblocked regardless — this timeout
     # only matters for writer↔writer contention.
     await db.execute("PRAGMA busy_timeout=30000")
+    from app.discovery.language_preferences import normalize_language
+    await db.create_function("normalize_language", 1, normalize_language)
     return db
 
 
