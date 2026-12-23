@@ -30,6 +30,8 @@ export interface UseBooksListOptions {
   /** Sent as `sort_dir` when given (desktop). */
   sortDir?: string;
   perPage?: number;
+  /** Show author and series filters on the Missing Books page. */
+  showMissingFilters?: boolean;
 }
 
 export function useBooksList({
@@ -53,6 +55,33 @@ export function useBooksList({
   const showShortFilter = SHORT_FILTER_PATHS.includes(apiPath);
   const [hideShort, setHideShort] = usePersist<boolean>(`bp_${title}_hide_short`, false);
   const [reasonCounts, setReasonCounts] = useState<Record<string, number>>({});
+  const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
+  const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
+  const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number }[]>([]);
+  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number }[]>([]);
+
+  // Load filter choices once, independently of the paginated book list.
+  // The endpoints return only authors/series with visible missing books.
+  useEffect(() => {
+    if (!showMissingFilters) return;
+    let active = true;
+    Promise.all([
+      api.get<{ authors: { id: number; name: string; missing_count: number }[] }>(
+        "/discovery/authors?has_missing=true&sort=missing&sort_dir=desc",
+      ),
+      api.get<{ series: { id: number; name: string; missing_count: number }[] }>(
+        "/discovery/series?has_missing=true&sort=missing&sort_dir=desc&limit=10000",
+      ),
+    ]).then(([authors, series]) => {
+      if (!active) return;
+      setAuthorOptions(authors.authors ?? []);
+      setSeriesOptions(series.series ?? []);
+    }).catch(() => {
+      // Filters are an enhancement; keep the book list usable if an
+      // options request fails. The user can still search by text.
+    });
+    return () => { active = false; };
+  }, [showMissingFilters]);
 
   const sortParam = sortOverride ?? sort;
 
@@ -61,6 +90,8 @@ export function useBooksList({
       setLd(true);
       const init: Record<string, string> = { search: q, sort: sortParam };
       if (sortDir !== undefined) init.sort_dir = sortDir;
+      if (showMissingFilters && authorFilter) init.author_id = authorFilter;
+      if (showMissingFilters && seriesFilter) init.series_id = seriesFilter;
       init.per_page = String(perPage);
       init.page = String(page);
       for (const [k, v] of Object.entries(extraParams)) init[k] = String(v);
@@ -94,7 +125,8 @@ export function useBooksList({
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [q, sortParam, sortDir, apiPath, mamFilter, fmt, showFormatTabs, showOwnedFilter, ownedFilter, perPage,
-     hiddenTabs, hiddenTab, reasonGroup, showShortFilter, hideShort],
+     hiddenTabs, hiddenTab, reasonGroup, showShortFilter, hideShort,
+     showMissingFilters, authorFilter, seriesFilter],
   );
 
   useEffect(() => {
@@ -120,5 +152,7 @@ export function useBooksList({
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup,
     hiddenCounts: hiddenCounts(reasonCounts),
     showShortFilter, hideShort, setHideShort,
+    authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
+    authorOptions, seriesOptions,
   };
 }
