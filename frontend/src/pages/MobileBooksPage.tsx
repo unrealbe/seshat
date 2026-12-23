@@ -112,6 +112,8 @@ export default function MobileBooksPage({
   };
   const selectedMissingSeries = seriesOptions.find((s) => String(s.id) === seriesFilter);
   const selectedMissingAuthor = authorOptions.find((a) => String(a.id) === authorFilter);
+  // Cross-library IDs can collide; bulk actions are only enabled on active-library views.
+  const canBulkSelect = showMissingFilters || (apiPath === "/discovery/books/hidden" && !showFormatTabs);
 
 
 
@@ -138,6 +140,7 @@ export default function MobileBooksPage({
         </span>
       </div>
 
+      {canBulkSelect ? (
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button
           onClick={() => {
@@ -178,6 +181,7 @@ export default function MobileBooksPage({
           </>
         ) : null}
       </div>
+      ) : null}
 
       {/* Search */}
       <MobileInput
