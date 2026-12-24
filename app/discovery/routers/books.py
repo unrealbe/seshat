@@ -145,7 +145,7 @@ _BOOKS_SELECT_X = (
 )
 
 
-async def _query_books_for_lib(db, where_sql: str, where_params: list, sort: str, sort_dir: str):
+async def _query_books_for_lib(db, where_sql: str, where_params: list, sort: str, sort_dir: str, *, attach: bool = True):
     """Run a books query against one library's DB.
 
     Returns the full row set (no LIMIT) — aggregation sorting + pagination
@@ -168,7 +168,8 @@ async def _query_books_for_lib(db, where_sql: str, where_params: list, sort: str
     base = f"{_BOOKS_SELECT_X} WHERE {where_sql} ORDER BY {o}"
     rows = await (await db.execute(base, where_params)).fetchall()
     books = [dict(r) for r in rows]
-    await attach_contributors(db, books)  # v3.0.0 Phase 7 — multi-author byline
+    if attach:
+        await attach_contributors(db, books)  # v3.0.0 Phase 7 — multi-author byline
     return books
 
 
@@ -301,27 +302,32 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         finally:
             await db.close()
 
-    # Cross-library path: format preferences can exclude rows after the
-    # per-library queries, so keep the current merge/filter semantics for
-    # now rather than risk incorrect totals or short pages.
-    base = await get_books(
-        search=search, author_id=author_id, series_id=series_id,
-        owned=False, book_type=book_type, mam_status=mam_status,
-        sort=sort, sort_dir=sort_dir, page=1, per_page=5000,
-        include_hidden=include_hidden, hidden_only=False,
-        content_type=content_type, slug=None, hide_short=hide_short,
+    # Cross-library path. Fetch the complete *filtered* candidate set from
+    # each library so tracking-mode preferences are applied before global
+    # pagination (a per-library LIMIT would produce short/incorrect pages).
+    # The expensive contributor aggregation is deferred until after the
+    # global page is selected; this avoids enriching thousands of rows when
+    # the UI only needs one page.
+    where_sql, where_params = _build_books_where(
+        search, author_id, series_id, False, book_type, mam_status,
+        include_hidden, False, hide_short,
     )
-    # Keep upcoming titles out of Missing Books in every view, not only
-    # the active-library SQL path. Apply this before author tracking-mode
-    # filtering so the format preference logic sees the same missing set.
-    missing_books = [
-        book for book in base.get("books", [])
-        if not book.get("is_unreleased", 0) and book.get("series_list_missing", 1)
-    ]
+    where_sql = (
+        f"({where_sql}) AND b.owned=0 "
+        "AND COALESCE(b.is_unreleased, 0)=0 "
+        "AND COALESCE(s.list_missing, 1)=1"
+    )
+
+    async def q(db):
+        return await _query_books_for_lib(
+            db, where_sql, where_params, sort, sort_dir, attach=False,
+        )
+
+    rows = await run_across_libraries(content_type, q)
     from app.discovery.language_preferences import language_is_allowed
     default_languages = load_settings().get("missing_books_default_languages", [])
     missing_books = [
-        book for book in missing_books
+        book for book in rows
         if language_is_allowed(
             book.get("language"),
             book.get("series_language_preferences"),
@@ -330,10 +336,30 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         )
     ]
     filtered = await _apply_tracking_mode_filter(missing_books, content_type)
-    off = (page - 1) * per_page
-    total = len(filtered)
+    window, total = sort_and_paginate(
+        filtered,
+        sort_key=sort_key_for(sort),
+        reverse=(sort_dir == "desc"),
+        page=page,
+        per_page=per_page,
+    )
+
+    # Contributor/byline details are only needed for the returned page.
+    # Re-open each source library once and enrich that library's page rows.
+    page_by_library: dict[str, list[dict]] = {}
+    for book in window:
+        slug = book.get("library_slug")
+        if slug:
+            page_by_library.setdefault(slug, []).append(book)
+    for slug, page_books in page_by_library.items():
+        db = await get_db(slug)
+        try:
+            await attach_contributors(db, page_books)
+        finally:
+            await db.close()
+
     return {
-        "books": filtered[off:off + per_page], "total": total,
+        "books": window, "total": total,
         "page": page, "per_page": per_page,
         "pages": max(1, (total + per_page - 1) // per_page),
     }
