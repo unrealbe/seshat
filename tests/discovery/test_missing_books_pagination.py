@@ -273,7 +273,9 @@ async def test_cross_library_missing_filters_in_sql_and_fetches_only_top_k(
     assert "COALESCE(s.list_missing, 1)=1" in select_sql
     assert "json_each" in select_sql
     assert "normalize_author(a.name)" in select_sql
-    assert captured["functions"] == ["normalize_author", "py_lower"]
+    assert captured["functions"] == [
+        "normalize_author", "missing_book_language_allowed", "py_lower",
+    ]
 
     # Page 2 requires the first four candidates from each library, not a
     # 5,000-row cap and not an offset applied independently per library.
