@@ -1657,7 +1657,7 @@ async def _migrate_series_author_nullable(db) -> bool:
     # and the NOT NULL constraint on author_id. This avoids a stale
     # hard-coded column list when newer migrations add fields.
     rebuilt_sql, table_replacements = re.subn(
-        r'(?i)^CREATE TABLE\\s+(?:IF NOT EXISTS\\s+)?(?:"series"|\x60series\x60|\\[series\\]|series)\\s*',
+        r'(?i)^CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(?:"series"|\x60series\x60|\[series\]|series)\s*',
         "CREATE TABLE series_new ",
         create_sql.strip(),
         count=1,
@@ -1666,8 +1666,8 @@ async def _migrate_series_author_nullable(db) -> bool:
         raise RuntimeError("Cannot safely identify the series CREATE TABLE statement")
 
     rebuilt_sql, nullable_replacements = re.subn(
-        r'(?i)(\\bauthor_id\\s+INTEGER)\\s+NOT\\s+NULL\\b',
-        r'\\1',
+        r'(?i)(\bauthor_id\s+INTEGER)\s+NOT\s+NULL\b',
+        r'\1',
         rebuilt_sql,
         count=1,
     )
