@@ -541,3 +541,119 @@ async def test_invalid_global_language_default_fails_open(env, monkeypatch):
     assert {book["title"] for book in result["books"]} == {
         "English remains visible", "Dutch remains visible",
     }
+
+
+
+@pytest.mark.asyncio
+async def test_author_language_preference_api_round_trip_and_inheritance(env):
+    from app.discovery.routers.authors import (
+        get_author_language_preferences, put_author_language_preferences,
+    )
+
+    author = await _author("Language API Author")
+
+    saved = await put_author_language_preferences(
+        author, {"languages": ["Dutch", "eng"]},
+    )
+    assert saved == {"ok": True, "languages": ["nl", "en"]}
+    assert await get_author_language_preferences(author) == {
+        "languages": ["nl", "en"],
+    }
+
+    inherited = await put_author_language_preferences(
+        author, {"languages": None},
+    )
+    assert inherited == {"ok": True, "languages": None}
+    assert await get_author_language_preferences(author) == {"languages": None}
+
+    allow_all = await put_author_language_preferences(
+        author, {"languages": []},
+    )
+    assert allow_all == {"ok": True, "languages": []}
+    assert await get_author_language_preferences(author) == {"languages": []}
+
+
+@pytest.mark.asyncio
+async def test_series_language_preference_api_round_trip_and_inheritance(env):
+    from app.discovery.routers.series import (
+        get_series_language_preferences, put_series_language_preferences,
+    )
+
+    series = await _series("Language API Series")
+
+    saved = await put_series_language_preferences(
+        series, {"languages": ["Nederlands", "English"]},
+    )
+    assert saved == {"ok": True, "languages": ["nl", "en"]}
+    assert await get_series_language_preferences(series) == {
+        "languages": ["nl", "en"],
+    }
+
+    inherited = await put_series_language_preferences(
+        series, {"languages": None},
+    )
+    assert inherited == {"ok": True, "languages": None}
+    assert await get_series_language_preferences(series) == {"languages": None}
+
+    allow_all = await put_series_language_preferences(
+        series, {"languages": []},
+    )
+    assert allow_all == {"ok": True, "languages": []}
+    assert await get_series_language_preferences(series) == {"languages": []}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity", ["author", "series"])
+async def test_language_preference_api_rejects_invalid_language_without_overwriting(
+    env, entity,
+):
+    from fastapi import HTTPException
+
+    if entity == "author":
+        from app.discovery.routers.authors import (
+            get_author_language_preferences, put_author_language_preferences,
+        )
+        entity_id = await _author("Invalid Language API Author")
+        put = put_author_language_preferences
+        get = get_author_language_preferences
+    else:
+        from app.discovery.routers.series import (
+            get_series_language_preferences, put_series_language_preferences,
+        )
+        entity_id = await _series("Invalid Language API Series")
+        put = put_series_language_preferences
+        get = get_series_language_preferences
+
+    await put(entity_id, {"languages": ["nl"]})
+    with pytest.raises(HTTPException) as exc:
+        await put(entity_id, {"languages": ["Klingon"]})
+
+    assert exc.value.status_code == 400
+    assert await get(entity_id) == {"languages": ["nl"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity", ["author", "series"])
+async def test_language_preference_api_returns_404_for_missing_entity(env, entity):
+    from fastapi import HTTPException
+
+    if entity == "author":
+        from app.discovery.routers.authors import (
+            get_author_language_preferences, put_author_language_preferences,
+        )
+        get = get_author_language_preferences
+        put = put_author_language_preferences
+    else:
+        from app.discovery.routers.series import (
+            get_series_language_preferences, put_series_language_preferences,
+        )
+        get = get_series_language_preferences
+        put = put_series_language_preferences
+
+    with pytest.raises(HTTPException) as get_exc:
+        await get(999999)
+    assert get_exc.value.status_code == 404
+
+    with pytest.raises(HTTPException) as put_exc:
+        await put(999999, {"languages": ["nl"]})
+    assert put_exc.value.status_code == 404
