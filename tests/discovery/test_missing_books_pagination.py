@@ -218,11 +218,10 @@ async def test_cross_library_missing_filters_in_sql_and_fetches_only_top_k(
 
         async def execute(self, sql, params=()):
             captured["sql"].append(sql)
-            if "SELECT COUNT(*) AS c FROM books b" in sql:
-                return Cursor(count=len(rows))
             limit = params[-1]
             captured["limits"].append(limit)
-            return Cursor(page_rows=rows[:limit])
+            page_rows = [dict(row, _missing_total=len(rows)) for row in rows[:limit]]
+            return Cursor(page_rows=page_rows)
 
     query_db = QueryDB()
 
@@ -313,11 +312,13 @@ async def test_cross_library_page_two_merges_each_library_top_k(monkeypatch):
             pass
 
         async def execute(self, sql, params=()):
-            if "SELECT COUNT(*) AS c FROM books b" in sql:
-                return Cursor(count=len(self.rows))
             limit = params[-1]
             captured_limits.append(limit)
-            return Cursor(rows=self.rows[:limit])
+            page_rows = [
+                dict(row, _missing_total=len(self.rows))
+                for row in self.rows[:limit]
+            ]
+            return Cursor(rows=page_rows)
 
     library_rows = {
         "ebook-a": [
