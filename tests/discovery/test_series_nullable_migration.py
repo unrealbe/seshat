@@ -76,7 +76,7 @@ async def test_nullable_series_migration_preserves_new_columns_indexes_and_forei
 
         assert await (await db.execute(
             "SELECT series_id FROM books WHERE id = 20"
-        )).fetchone() == (10,)
+        )).fetchone()) == (10,)
         assert await (await db.execute(
             "SELECT new_name FROM series_audit WHERE series_id = 10"
         )).fetchone() == ("Renamed Series",)
