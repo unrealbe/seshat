@@ -371,9 +371,8 @@ async def test_cross_library_page_two_merges_each_library_top_k(monkeypatch):
 
     result = await _missing(content_type="ebook", page=2, per_page=2)
 
-    # Each library contributes its first offset + page-size rows. Even when
-    # each library has fewer rows than the global offset, their merge has
-    # the exact global page.
+    # Each library contributes its first offset + page-size rows. The
+    # global merge therefore has enough candidates for the exact page.
     assert captured_limits == [4, 4]
     assert result["total"] == 6
     assert [book["title"] for book in result["books"]] == ["A3", "A4"]
