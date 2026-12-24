@@ -366,23 +366,23 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
 
     direction = "DESC" if sort_dir == "desc" else "ASC"
     order_expressions = {
-        "title": "py_lower(COALESCE(b.title, ''))",
-        "author": (
-            "py_lower(COALESCE(NULLIF(a.sort_name, ''), a.name, '')), "
-            "py_lower(COALESCE(b.title, ''))"
-        ),
-        "series": (
-            "CASE WHEN COALESCE(s.name, '') = '' THEN 1 ELSE 0 END, "
-            "py_lower(COALESCE(s.name, '')), "
-            "COALESCE(b.series_index, 0.0), "
-            "py_lower(COALESCE(b.title, ''))"
-        ),
-        "date": "COALESCE(b.pub_date, '')",
-        "added": "COALESCE(b.first_seen_at, 0.0)",
+        "title": ["py_lower(COALESCE(b.title, ''))"],
+        "author": [
+            "py_lower(COALESCE(NULLIF(a.sort_name, ''), a.name, ''))",
+            "py_lower(COALESCE(b.title, ''))",
+        ],
+        "series": [
+            "CASE WHEN COALESCE(s.name, '') = '' THEN 1 ELSE 0 END",
+            "py_lower(COALESCE(s.name, ''))",
+            "COALESCE(b.series_index, 0.0)",
+            "py_lower(COALESCE(b.title, ''))",
+        ],
+        "date": ["COALESCE(b.pub_date, '')"],
+        "added": ["COALESCE(b.first_seen_at, 0.0)"],
     }
-    order_by = order_expressions.get(sort, order_expressions["title"])
     order_by = ", ".join(
-        f"{expression} {direction}" for expression in order_by.split(", ")
+        f"{expression} {direction}"
+        for expression in order_expressions.get(sort, order_expressions["title"])
     ) + ", b.id ASC"
     candidate_limit = (page - 1) * per_page + per_page
 
