@@ -74,12 +74,14 @@ async def test_nullable_series_migration_preserves_new_columns_indexes_and_forei
         await db.execute("UPDATE series SET name = 'Renamed Series' WHERE id = 10")
         await db.commit()
 
-        assert await (await db.execute(
+        book_row = await (await db.execute(
             "SELECT series_id FROM books WHERE id = 20"
-        )).fetchone()) == (10,)
-        assert await (await db.execute(
+        )).fetchone()
+        assert tuple(book_row) == (10,)
+        audit_row = await (await db.execute(
             "SELECT new_name FROM series_audit WHERE series_id = 10"
-        )).fetchone() == ("Renamed Series",)
+        )).fetchone()
+        assert tuple(audit_row) == ("Renamed Series",)
         assert await (await db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='index' "
             "AND name='idx_series_language_preferences'"
