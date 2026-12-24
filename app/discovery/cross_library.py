@@ -101,6 +101,48 @@ async def run_across_libraries(
     return out
 
 
+
+async def run_across_libraries_with_counts(
+    content_type: Optional[str],
+    query: Callable[[aiosqlite.Connection, dict], Awaitable[tuple[list[dict], int]]],
+) -> tuple[list[dict], int]:
+    """Run a bounded, counted query against each matching library.
+
+    The callback receives library metadata so format-specific predicates
+    can be applied inside SQLite. It returns that library's top-K rows
+    plus its exact filtered count. The caller merges the bounded rows
+    globally; each library only needs to return offset + page_size rows
+    for an exact global page.
+    """
+    libs = libraries_for(content_type)
+    out: list[dict] = []
+    total = 0
+    for lib in libs:
+        slug = lib.get("slug")
+        if not slug:
+            continue
+        try:
+            db = await get_library_db(slug)
+        except Exception as e:
+            _log.warning("cross-library open failed for %s: %s", slug, e)
+            continue
+        try:
+            rows, count = await query(db, lib)
+            total += count
+        except Exception as e:
+            _log.warning("cross-library query failed for %s: %s", slug, e)
+            rows = []
+        finally:
+            await db.close()
+
+        lib_content_type = lib.get("content_type") or "ebook"
+        for row in rows:
+            row["library_slug"] = slug
+            row["library_name"] = lib.get("name") or slug
+            row.setdefault("content_type", lib_content_type)
+        out.extend(rows)
+    return out, total
+
 def sort_and_paginate(
     rows: list[dict],
     *,

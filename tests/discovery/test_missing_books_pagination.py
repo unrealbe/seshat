@@ -184,11 +184,11 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
 
 
 @pytest.mark.asyncio
-async def test_cross_library_missing_filters_before_tracking_and_enriches_only_page(
+async def test_cross_library_missing_filters_in_sql_and_fetches_only_top_k(
     monkeypatch,
 ):
-    from app.discovery import language_preferences
     from app.discovery.routers import books as books_router
+    from app.works import preferences as work_preferences
 
     rows = [
         {
@@ -198,26 +198,56 @@ async def test_cross_library_missing_filters_before_tracking_and_enriches_only_p
         }
         for n in range(5005)
     ]
-    captured = {}
+    captured = {"sql": [], "limits": [], "functions": []}
     enriched = []
 
-    async def fake_query(db, where_sql, where_params, sort, sort_dir, *, attach=True):
-        captured.update(where_sql=where_sql, attach=attach)
-        return [dict(row) for row in rows]
+    class Cursor:
+        def __init__(self, *, count=None, page_rows=None):
+            self.count = count
+            self.page_rows = page_rows
+
+        async def fetchone(self):
+            return {"c": self.count}
+
+        async def fetchall(self):
+            return self.page_rows
+
+    class QueryDB:
+        async def create_function(self, name, num_params, function):
+            captured["functions"].append(name)
+
+        async def execute(self, sql, params=()):
+            captured["sql"].append(sql)
+            limit = params[-1]
+            captured["limits"].append(limit)
+            page_rows = [dict(row, _missing_total=len(rows)) for row in rows[:limit]]
+            return Cursor(page_rows=page_rows)
+
+    query_db = QueryDB()
 
     async def fake_run(content_type, query):
         assert content_type == "ebook"
-        result = await query(object())
-        for row in result:
+        page_rows, count = await query(
+            query_db, {"slug": "test-library", "content_type": "ebook"},
+        )
+        for row in page_rows:
             row["library_slug"] = "test-library"
             row["library_name"] = "Test Library"
             row["content_type"] = "ebook"
-        return result
+        return page_rows, count
 
-    async def fake_tracking_filter(candidates, content_type):
-        captured["tracking_count"] = len(candidates)
-        captured["tracking_content_type"] = content_type
-        return candidates
+    monkeypatch.setattr(
+        books_router, "run_across_libraries_with_counts", fake_run,
+    )
+    monkeypatch.setattr(
+        books_router, "load_settings",
+        lambda: {"missing_books_default_languages": []},
+    )
+    async def empty_preferences():
+        return []
+
+    monkeypatch.setattr(work_preferences, "list_preferences", empty_preferences)
+    monkeypatch.setattr(work_preferences, "_global_default", lambda: "both")
 
     class DummyDB:
         async def close(self):
@@ -230,34 +260,227 @@ async def test_cross_library_missing_filters_before_tracking_and_enriches_only_p
     async def fake_attach(db, books):
         enriched.extend(book["id"] for book in books)
 
-    monkeypatch.setattr(books_router, "_query_books_for_lib", fake_query)
-    monkeypatch.setattr(books_router, "run_across_libraries", fake_run)
-    monkeypatch.setattr(
-        books_router, "_apply_tracking_mode_filter", fake_tracking_filter,
-    )
     monkeypatch.setattr(books_router, "get_db", fake_get_db)
     monkeypatch.setattr(books_router, "attach_contributors", fake_attach)
-    monkeypatch.setattr(language_preferences, "language_is_allowed", lambda *a: True)
 
-    result = await _missing(
-        content_type="ebook", page=2, per_page=2,
-    )
+    result = await _missing(content_type="ebook", page=2, per_page=2)
 
-    # Missing/future/series-opt-out constraints are applied in each
-    # library's SQL before rows reach the tracking-mode filter.
-    assert "b.owned=0" in captured["where_sql"]
-    assert "COALESCE(b.is_unreleased, 0)=0" in captured["where_sql"]
-    assert "COALESCE(s.list_missing, 1)=1" in captured["where_sql"]
-    assert captured["attach"] is False
-    assert captured["tracking_count"] == 5005
-    assert captured["tracking_content_type"] == "ebook"
+    # All eligibility filters, book-language preferences, and tracking-mode
+    # preferences are pushed into the per-library SQL query.
+    select_sql = captured["sql"][0]
+    assert "b.owned=0" in select_sql
+    assert "COALESCE(b.is_unreleased, 0)=0" in select_sql
+    assert "COALESCE(s.list_missing, 1)=1" in select_sql
+    assert "json_each" in select_sql
+    assert "normalize_author(a.name)" in select_sql
+    assert captured["functions"] == [
+        "normalize_author", "missing_book_language_allowed", "py_lower",
+    ]
 
-    # No arbitrary 5,000-row cap: totals and later pages remain complete.
+    # Page 2 requires the first four candidates from each library, not a
+    # 5,000-row cap and not an offset applied independently per library.
+    assert captured["limits"] == [4]
     assert result["total"] == 5005
     assert [book["id"] for book in result["books"]] == [2, 3]
 
     # Contributor details are only loaded for the two returned rows.
     assert enriched == [2, 3]
+
+
+@pytest.mark.asyncio
+async def test_cross_library_page_two_merges_each_library_top_k(monkeypatch):
+    from app.discovery.routers import books as books_router
+    from app.works import preferences as work_preferences
+
+    captured_limits = []
+    enriched = []
+
+    class Cursor:
+        def __init__(self, count=None, rows=None):
+            self.count = count
+            self.rows = rows or []
+
+        async def fetchone(self):
+            return {"c": self.count}
+
+        async def fetchall(self):
+            return self.rows
+
+    class QueryDB:
+        def __init__(self, rows):
+            self.rows = rows
+
+        async def create_function(self, *args):
+            pass
+
+        async def execute(self, sql, params=()):
+            limit = params[-1]
+            captured_limits.append(limit)
+            page_rows = [
+                dict(row, _missing_total=len(self.rows))
+                for row in self.rows[:limit]
+            ]
+            return Cursor(rows=page_rows)
+
+    library_rows = {
+        "ebook-a": [
+            {"id": 1, "title": "A1", "author_name": "Author", "author_sort_name": "Author"},
+            {"id": 2, "title": "A3", "author_name": "Author", "author_sort_name": "Author"},
+            {"id": 3, "title": "A5", "author_name": "Author", "author_sort_name": "Author"},
+        ],
+        "ebook-b": [
+            {"id": 4, "title": "A2", "author_name": "Author", "author_sort_name": "Author"},
+            {"id": 5, "title": "A4", "author_name": "Author", "author_sort_name": "Author"},
+            {"id": 6, "title": "A6", "author_name": "Author", "author_sort_name": "Author"},
+        ],
+    }
+
+    async def fake_run(content_type, query):
+        merged = []
+        total = 0
+        for slug, rows in library_rows.items():
+            page_rows, count = await query(
+                QueryDB(rows), {"slug": slug, "content_type": "ebook"},
+            )
+            for row in page_rows:
+                row["library_slug"] = slug
+                row["library_name"] = slug
+                row["content_type"] = "ebook"
+            merged.extend(page_rows)
+            total += count
+        return merged, total
+
+    async def empty_preferences():
+        return []
+
+    monkeypatch.setattr(books_router, "run_across_libraries_with_counts", fake_run)
+    monkeypatch.setattr(books_router, "load_settings", lambda: {"missing_books_default_languages": []})
+    monkeypatch.setattr(work_preferences, "list_preferences", empty_preferences)
+    monkeypatch.setattr(work_preferences, "_global_default", lambda: "both")
+
+    class DummyDB:
+        async def close(self):
+            pass
+
+    async def fake_get_db(slug=None):
+        return DummyDB()
+
+    async def fake_attach(db, books):
+        enriched.extend(book["id"] for book in books)
+
+    monkeypatch.setattr(books_router, "get_db", fake_get_db)
+    monkeypatch.setattr(books_router, "attach_contributors", fake_attach)
+
+    result = await _missing(content_type="ebook", page=2, per_page=2)
+
+    # Each library contributes its first offset + page-size rows. The
+    # global merge therefore has enough candidates for the exact page.
+    assert captured_limits == [4, 4]
+    assert result["total"] == 6
+    assert [book["title"] for book in result["books"]] == ["A3", "A4"]
+    assert enriched == [2, 5]
+
+
+@pytest.mark.asyncio
+async def test_cross_library_sql_preserves_language_and_tracking_precedence(
+    env, monkeypatch,
+):
+    import json
+    from app.discovery.database import get_db
+    from app.discovery.routers import books as books_router
+    from app.works import preferences as work_preferences
+    from app.works.normalize import normalize_author
+
+    monkeypatch.setattr(
+        books_router, "load_settings",
+        lambda: {"missing_books_default_languages": ["German"]},
+    )
+
+    author = await _author("Language Tracking Author")
+    other_author = await _author("Global Language Author")
+    series = await _series("Language Override Series")
+    await _q(
+        "UPDATE authors SET language_preferences=? WHERE id=?",
+        (json.dumps(["English"]), author),
+    )
+    await _q(
+        "UPDATE series SET language_preferences=? WHERE id=?",
+        (json.dumps(["Dutch"]), series),
+    )
+
+    allowed_author = await _book("Author English", author)
+    blocked_author = await _book("Author Dutch", author)
+    allowed_series = await _book("Series Dutch", author, series_id=series)
+    blocked_series = await _book("Series English", author, series_id=series)
+    unknown_series = await _book("Series Unknown", author, series_id=series)
+    allowed_global = await _book("Global German", other_author)
+    blocked_global = await _book("Global English", other_author)
+
+    for book_id, language in (
+        (allowed_author, "English"),
+        (blocked_author, "Dutch"),
+        (allowed_series, "Dutch"),
+        (blocked_series, "English"),
+        (allowed_global, "German"),
+        (blocked_global, "English"),
+    ):
+        await _q("UPDATE books SET language=? WHERE id=?", (language, book_id))
+
+    preference = work_preferences.FormatPreference(
+        normalized_name=normalize_author("Language Tracking Author"),
+        display_name="Language Tracking Author",
+        tracking_mode="ebook",
+        updated_at=0.0,
+    )
+
+    async def fake_preferences():
+        return [preference]
+
+    monkeypatch.setattr(work_preferences, "list_preferences", fake_preferences)
+    monkeypatch.setattr(work_preferences, "_global_default", lambda: "audiobook")
+
+    async def fake_run(content_type, query):
+        assert content_type == "all"
+        db = await get_db()
+        try:
+            merged = []
+            total = 0
+            for slug, library_type in (
+                ("test", "ebook"),
+                ("test", "audiobook"),
+            ):
+                rows, count = await query(
+                    db, {"slug": slug, "content_type": library_type},
+                )
+                for row in rows:
+                    row["library_slug"] = slug
+                    row["library_name"] = slug
+                    row["content_type"] = library_type
+                merged.extend(rows)
+                total += count
+            return merged, total
+        finally:
+            await db.close()
+
+    monkeypatch.setattr(
+        books_router, "run_across_libraries_with_counts", fake_run,
+    )
+
+    result = await _missing(content_type="all", per_page=60)
+
+    # Series overrides author; author overrides global; unknown language
+    # remains visible. The per-author ebook-only preference excludes the
+    # audiobook library for this author while the global audiobook default
+    # remains in force for the other author.
+    assert {(book["title"], book["content_type"]) for book in result["books"]} == {
+        ("Author English", "ebook"),
+        ("Series Dutch", "ebook"),
+        ("Series Unknown", "ebook"),
+        ("Global German", "audiobook"),
+    }
+    assert result["total"] == 4
+    assert {book["content_type"] for book in result["books"]} == {"ebook", "audiobook"}
+
 
 @pytest.mark.asyncio
 async def test_active_missing_applies_series_author_and_global_language_precedence(
