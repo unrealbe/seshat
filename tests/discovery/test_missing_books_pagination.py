@@ -686,11 +686,17 @@ async def test_language_preference_routes_over_http(env, entity):
         assert initial.status_code == 200
         assert initial.json() == {"languages": None}
 
-        # An omitted key is intentionally equivalent to explicit null:
-        # both clear the override and inherit from the next preference level.
+        # Seed an actual override first; the omitted key must clear it
+        # and restore inheritance, not merely leave an already-empty value.
+        seeded = await client.put(path, json={"languages": ["nl"]})
+        assert seeded.status_code == 200
+        assert seeded.json() == {"ok": True, "languages": ["nl"]}
+        assert (await client.get(path)).json() == {"languages": ["nl"]}
+
         omitted = await client.put(path, json={})
         assert omitted.status_code == 200
         assert omitted.json() == {"ok": True, "languages": None}
+        assert (await client.get(path)).json() == {"languages": None}
 
         saved = await client.put(path, json={"languages": ["Dutch", "eng"]})
         assert saved.status_code == 200
