@@ -374,7 +374,7 @@ async def test_cross_library_page_two_merges_each_library_top_k(monkeypatch):
     # Each library contributes its first offset + page-size rows. Even when
     # each library has fewer rows than the global offset, their merge has
     # the exact global page.
-    assert captured_limits == [3, 3]
+    assert captured_limits == [4, 4]
     assert result["total"] == 6
     assert [book["title"] for book in result["books"]] == ["A3", "A4"]
     assert enriched == [3, 5]
