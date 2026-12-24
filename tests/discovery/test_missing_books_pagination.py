@@ -657,3 +657,73 @@ async def test_language_preference_api_returns_404_for_missing_entity(env, entit
     with pytest.raises(HTTPException) as put_exc:
         await put(999999, {"languages": ["nl"]})
     assert put_exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity", ["author", "series"])
+async def test_language_preference_routes_over_http(env, entity):
+    """Exercise route registration, HTTP methods, body parsing and responses."""
+    import httpx
+    from fastapi import FastAPI
+    from app.discovery.routers import authors as authors_router
+    from app.discovery.routers import series as series_router
+
+    if entity == "author":
+        entity_id = await _author("HTTP Language Author")
+        router = authors_router.router
+        path = f"/api/discovery/authors/{entity_id}/language-preferences"
+    else:
+        entity_id = await _series("HTTP Language Series")
+        router = series_router.router
+        path = f"/api/discovery/series/{entity_id}/language-preferences"
+
+    app = FastAPI()
+    app.include_router(router)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        initial = await client.get(path)
+        assert initial.status_code == 200
+        assert initial.json() == {"languages": None}
+
+        saved = await client.put(path, json={"languages": ["Dutch", "eng"]})
+        assert saved.status_code == 200
+        assert saved.json() == {"ok": True, "languages": ["nl", "en"]}
+
+        fetched = await client.get(path)
+        assert fetched.status_code == 200
+        assert fetched.json() == {"languages": ["nl", "en"]}
+
+        invalid = await client.put(path, json={"languages": ["Klingon"]})
+        assert invalid.status_code == 400
+        assert (await client.get(path)).json() == {"languages": ["nl", "en"]}
+
+        allow_all = await client.put(path, json={"languages": []})
+        assert allow_all.status_code == 200
+        assert allow_all.json() == {"ok": True, "languages": []}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity", ["author", "series"])
+async def test_language_preference_routes_return_http_404(env, entity):
+    import httpx
+    from fastapi import FastAPI
+    from app.discovery.routers import authors as authors_router
+    from app.discovery.routers import series as series_router
+
+    app = FastAPI()
+    if entity == "author":
+        app.include_router(authors_router.router)
+        path = "/api/discovery/authors/999999/language-preferences"
+    else:
+        app.include_router(series_router.router)
+        path = "/api/discovery/series/999999/language-preferences"
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.get(path)).status_code == 404
+        assert (
+            await client.put(path, json={"languages": ["nl"]})
+        ).status_code == 404
+
