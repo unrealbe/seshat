@@ -243,7 +243,10 @@ async def test_cross_library_missing_filters_in_sql_and_fetches_only_top_k(
         books_router, "load_settings",
         lambda: {"missing_books_default_languages": []},
     )
-    monkeypatch.setattr(work_preferences, "list_preferences", lambda: _empty_preferences())
+    async def empty_preferences():
+        return []
+
+    monkeypatch.setattr(work_preferences, "list_preferences", empty_preferences)
     monkeypatch.setattr(work_preferences, "_global_default", lambda: "both")
 
     class DummyDB:
@@ -256,9 +259,6 @@ async def test_cross_library_missing_filters_in_sql_and_fetches_only_top_k(
 
     async def fake_attach(db, books):
         enriched.extend(book["id"] for book in books)
-
-    async def _empty_preferences():
-        return []
 
     monkeypatch.setattr(books_router, "get_db", fake_get_db)
     monkeypatch.setattr(books_router, "attach_contributors", fake_attach)
