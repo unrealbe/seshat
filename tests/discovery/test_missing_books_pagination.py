@@ -381,6 +381,106 @@ async def test_cross_library_page_two_merges_each_library_top_k(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_cross_library_sql_preserves_language_and_tracking_precedence(
+    env, monkeypatch,
+):
+    import json
+    from app.discovery.database import get_db
+    from app.discovery.routers import books as books_router
+    from app.works import preferences as work_preferences
+    from app.works.normalize import normalize_author
+
+    monkeypatch.setattr(
+        books_router, "load_settings",
+        lambda: {"missing_books_default_languages": ["German"]},
+    )
+
+    author = await _author("Language Tracking Author")
+    other_author = await _author("Global Language Author")
+    series = await _series("Language Override Series")
+    await _q(
+        "UPDATE authors SET language_preferences=? WHERE id=?",
+        (json.dumps(["English"]), author),
+    )
+    await _q(
+        "UPDATE series SET language_preferences=? WHERE id=?",
+        (json.dumps(["Dutch"]), series),
+    )
+
+    allowed_author = await _book("Author English", author)
+    blocked_author = await _book("Author Dutch", author)
+    allowed_series = await _book("Series Dutch", author, series_id=series)
+    blocked_series = await _book("Series English", author, series_id=series)
+    unknown_series = await _book("Series Unknown", author, series_id=series)
+    allowed_global = await _book("Global German", other_author)
+    blocked_global = await _book("Global English", other_author)
+
+    for book_id, language in (
+        (allowed_author, "English"),
+        (blocked_author, "Dutch"),
+        (allowed_series, "Dutch"),
+        (blocked_series, "English"),
+        (allowed_global, "German"),
+        (blocked_global, "English"),
+    ):
+        await _q("UPDATE books SET language=? WHERE id=?", (language, book_id))
+
+    preference = work_preferences.FormatPreference(
+        normalized_name=normalize_author("Language Tracking Author"),
+        display_name="Language Tracking Author",
+        tracking_mode="ebook",
+        updated_at=0.0,
+    )
+
+    async def fake_preferences():
+        return [preference]
+
+    monkeypatch.setattr(work_preferences, "list_preferences", fake_preferences)
+    monkeypatch.setattr(work_preferences, "_global_default", lambda: "both")
+
+    async def fake_run(content_type, query):
+        assert content_type == "all"
+        db = await get_db()
+        try:
+            merged = []
+            total = 0
+            for slug, library_type in (
+                ("test-ebook", "ebook"),
+                ("test-audiobook", "audiobook"),
+            ):
+                rows, count = await query(
+                    db, {"slug": slug, "content_type": library_type},
+                )
+                for row in rows:
+                    row["library_slug"] = slug
+                    row["library_name"] = slug
+                    row["content_type"] = library_type
+                merged.extend(rows)
+                total += count
+            return merged, total
+        finally:
+            await db.close()
+
+    monkeypatch.setattr(
+        books_router, "run_across_libraries_with_counts", fake_run,
+    )
+
+    result = await _missing(content_type="all", per_page=60)
+
+    # Series overrides author; author overrides global; unknown language
+    # remains visible. The per-author ebook-only preference excludes the
+    # audiobook library while retaining the ebook candidates.
+    assert {book["title"] for book in result["books"]} == {
+        "Author English",
+        "Series Dutch",
+        "Series Unknown",
+        "Global German",
+    }
+    assert result["total"] == 4
+    assert {book["content_type"] for book in result["books"]} == {"ebook"}
+
+
+@pytest.mark.asyncio
 async def test_active_missing_applies_series_author_and_global_language_precedence(
     env, monkeypatch,
 ):
