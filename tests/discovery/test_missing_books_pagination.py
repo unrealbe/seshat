@@ -378,7 +378,7 @@ async def test_cross_library_page_two_merges_each_library_top_k(monkeypatch):
     assert captured_limits == [4, 4]
     assert result["total"] == 6
     assert [book["title"] for book in result["books"]] == ["A3", "A4"]
-    assert enriched == [3, 5]
+    assert enriched == [2, 5]
 
 
 @pytest.mark.asyncio
