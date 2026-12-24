@@ -221,7 +221,7 @@ async def get_series_language_preferences(sid: int, slug: str | None = None):
 
 @router.put("/series/{sid}/language-preferences")
 async def put_series_language_preferences(sid: int, data: dict = Body(...), slug: str | None = None):
-    """Set allowed languages; null inherits the author's preference, [] allows all."""
+    """Set allowed languages; omitted/null inherits the author's preference, [] allows all."""
     from app.discovery.language_preferences import encode_preferences, normalize_preferences
     try:
         languages = normalize_preferences(data.get("languages"))
