@@ -311,7 +311,8 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         search, author_id, series_id, False, book_type, mam_status,
         include_hidden, False, hide_short,
     )
-    from app.discovery.language_preferences import normalize_preferences
+    from functools import lru_cache
+    from app.discovery.language_preferences import language_is_allowed, normalize_preferences
     from app.works.normalize import normalize_author
     from app.works.preferences import list_preferences, _global_default
 
@@ -323,7 +324,14 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     except ValueError:
         # Match the active-library path: invalid global preferences fail open.
         normalized_defaults = []
-    default_json = json.dumps(normalized_defaults or [])
+    allowed_defaults = normalized_defaults or []
+
+    @lru_cache(maxsize=1024)
+    def sql_language_allowed(book_language, series_preferences, author_preferences):
+        return int(language_is_allowed(
+            book_language, series_preferences, author_preferences,
+            allowed_defaults,
+        ))
 
     preferences = await list_preferences()
     tracking_json = json.dumps({
@@ -333,17 +341,12 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
 
     # Series override > author override > global default. Unknown book
     # languages always remain visible. Malformed stored JSON fails open.
-    language_pref = (
-        "CASE WHEN json_valid(COALESCE(s.language_preferences, "
-        "a.language_preferences, ?)) "
-        "THEN COALESCE(s.language_preferences, a.language_preferences, ?) "
-        "ELSE '[]' END"
-    )
+    # Series override > author override > global default. The cached SQLite
+    # UDF mirrors language_is_allowed exactly, including fail-open handling
+    # for malformed preference JSON and visibility of unknown book languages.
     language_clause = (
-        "(normalize_language(b.language) IS NULL OR "
-        + language_pref + " = '[]' OR EXISTS ("
-        "SELECT 1 FROM json_each(" + language_pref + ") AS allowed "
-        "WHERE normalize_language(allowed.value) = normalize_language(b.language)))"
+        "missing_book_language_allowed("
+        "b.language, s.language_preferences, a.language_preferences) = 1"
     )
     # Tracking preferences live in the shared works database, not in each
     # library DB. JSON1 lets each library apply the same normalized-name
@@ -359,10 +362,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         "AND COALESCE(s.list_missing, 1)=1 "
         f"AND {language_clause} AND {tracking_clause}"
     )
-    query_params = (
-        where_params + [default_json] * 4
-        + [tracking_json, global_tracking_mode]
-    )
+    query_params = where_params + [tracking_json, global_tracking_mode]
 
     direction = "DESC" if sort_dir == "desc" else "ASC"
     order_expressions = {
@@ -390,6 +390,9 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         # Keep SQLite ordering identical to the Python global sort, including
         # Unicode lowercasing and the None/empty fallbacks in SORT_KEYS.
         await db.create_function("normalize_author", 1, normalize_author)
+        await db.create_function(
+            "missing_book_language_allowed", 3, sql_language_allowed,
+        )
         await db.create_function(
             "py_lower", 1, lambda value: (value or "").lower(),
         )
