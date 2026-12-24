@@ -312,7 +312,9 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         include_hidden, False, hide_short,
     )
     from functools import lru_cache
-    from app.discovery.language_preferences import language_is_allowed, normalize_preferences
+    from app.discovery.language_preferences import (
+        language_is_allowed, normalize_preferences,
+    )
     from app.works.normalize import normalize_author
     from app.works.preferences import list_preferences, _global_default
 
@@ -327,7 +329,9 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     allowed_defaults = normalized_defaults or []
 
     @lru_cache(maxsize=1024)
-    def sql_language_allowed(book_language, series_preferences, author_preferences):
+    def sql_language_allowed(
+        book_language, series_preferences, author_preferences,
+    ):
         return int(language_is_allowed(
             book_language, series_preferences, author_preferences,
             allowed_defaults,
@@ -339,8 +343,6 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     }, ensure_ascii=False)
     global_tracking_mode = _global_default()
 
-    # Series override > author override > global default. Unknown book
-    # languages always remain visible. Malformed stored JSON fails open.
     # Series override > author override > global default. The cached SQLite
     # UDF mirrors language_is_allowed exactly, including fail-open handling
     # for malformed preference JSON and visibility of unknown book languages.
