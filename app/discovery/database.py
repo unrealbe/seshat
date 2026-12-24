@@ -1620,79 +1620,87 @@ async def _dedupe_author_rows(db) -> int:
 
 
 async def _migrate_series_author_nullable(db) -> bool:
-    """Make `series.author_id` nullable if it isn't already.
+    """Make `series.author_id` nullable without losing accumulated schema.
 
-    SQLite has no `ALTER COLUMN DROP NOT NULL`, so we recreate the
-    table. Idempotent: PRAGMA table_info returns notnull=0 once the
-    migration has run, and we early-out then.
-
-    Runs inside a transaction with foreign_keys deferred so the
-    `books.series_id → series.id` FK doesn't reject the DROP. The
-    new table preserves all existing column data; row IDs are
-    preserved via SELECT including `id`, so book FKs stay valid.
+    SQLite has no ALTER COLUMN DROP NOT NULL, so recreate the table from
+    its live sqlite_master DDL. This deliberately preserves columns added
+    by later migrations (including list_missing and language_preferences),
+    table constraints, indexes, and triggers. Idempotent: already-nullable
+    and fresh-install schemas are left untouched.
 
     Returns True if the table was rebuilt, False if no-op.
     """
+    import re
+
     cols = await (await db.execute("PRAGMA table_info(series)")).fetchall()
     author_id_col = next((c for c in cols if c["name"] == "author_id"), None)
-    if author_id_col is None:
-        # Fresh DB — series table created by SCHEMA already has the
-        # nullable column. Nothing to do.
+    if author_id_col is None or author_id_col["notnull"] == 0:
         return False
-    if author_id_col["notnull"] == 0:
-        return False  # already nullable
+
+    schema_row = await (await db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'series'"
+    )).fetchone()
+    create_sql = schema_row["sql"] if schema_row else None
+    if not create_sql:
+        raise RuntimeError("Cannot rebuild series: original CREATE TABLE SQL is missing")
+
+    # Preserve explicit indexes and triggers; SQLite drops them with the
+    # original table. Autoindexes (sql IS NULL) are recreated from constraints.
+    dependents = await (await db.execute(
+        "SELECT sql FROM sqlite_master "
+        "WHERE tbl_name = 'series' AND type IN ('index', 'trigger') "
+        "AND sql IS NOT NULL ORDER BY type, name"
+    )).fetchall()
+    dependent_sql = [row["sql"] for row in dependents]
+
+    # Reuse the exact live table definition, changing only the table name
+    # and the NOT NULL constraint on author_id. This avoids a stale
+    # hard-coded column list when newer migrations add fields.
+    rebuilt_sql, table_replacements = re.subn(
+        r'(?i)^CREATE TABLE\\s+(?:IF NOT EXISTS\\s+)?(?:"series"|\x60series\x60|\\[series\\]|series)\\s*',
+        "CREATE TABLE series_new ",
+        create_sql.strip(),
+        count=1,
+    )
+    if table_replacements != 1:
+        raise RuntimeError("Cannot safely identify the series CREATE TABLE statement")
+
+    rebuilt_sql, nullable_replacements = re.subn(
+        r'(?i)(\\bauthor_id\\s+INTEGER)\\s+NOT\\s+NULL\\b',
+        r'\\1',
+        rebuilt_sql,
+        count=1,
+    )
+    if nullable_replacements != 1:
+        raise RuntimeError("Cannot safely remove NOT NULL from series.author_id")
+
+    column_names = [column["name"] for column in cols]
+    quoted_columns = ", ".join('"' + name.replace('"', '""') + '"' for name in column_names)
 
     _db_logger.info(
-        "Migrating series.author_id to nullable (recreating table)"
+        "Migrating series.author_id to nullable (schema-preserving table rebuild)"
     )
 
-    # Capture the actual column list from the live table so the
-    # explicit-column INSERT stays in lockstep with whatever
-    # ALTER TABLE ADD COLUMN entries were applied historically.
-    col_names = [c["name"] for c in cols]
-    col_list = ", ".join(col_names)
-
-    # foreign_keys = OFF would leak — defer instead so we can still
-    # detect actual FK violations on commit.
+    # PRAGMA foreign_keys can only be changed outside a transaction.
+    await db.commit()
     await db.execute("PRAGMA foreign_keys = OFF")
     try:
-        await db.execute("""
-            CREATE TABLE series_new (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                author_id INTEGER,
-                hardcover_id TEXT,
-                goodreads_id TEXT,
-                kobo_id TEXT,
-                fictiondb_id TEXT,
-                ibdb_id TEXT,
-                google_books_id TEXT,
-                openlibrary_id TEXT,
-                audible_id TEXT,
-                fantasticfiction_id TEXT,
-                total_books INTEGER,
-                description TEXT,
-                last_lookup_at REAL,
-                created_at REAL NOT NULL DEFAULT (strftime('%s','now')),
-                amazon_id TEXT,
-                audiobookshelf_id TEXT,
-                author_mode TEXT,
-                list_missing INTEGER NOT NULL DEFAULT 1,
-                FOREIGN KEY (author_id) REFERENCES authors(id),
-                UNIQUE(name, author_id)
-            )
-        """)
+        await db.execute(rebuilt_sql)
         await db.execute(
-            f"INSERT INTO series_new ({col_list}) "
-            f"SELECT {col_list} FROM series"
+            f"INSERT INTO series_new ({quoted_columns}) "
+            f"SELECT {quoted_columns} FROM series"
         )
         await db.execute("DROP TABLE series")
         await db.execute("ALTER TABLE series_new RENAME TO series")
+        for statement in dependent_sql:
+            await db.execute(statement)
         await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
     finally:
         await db.execute("PRAGMA foreign_keys = ON")
     return True
-
 
 async def _drop_legacy_books_author_id(db) -> bool:
     """v3.0.0 Phase 9 (ADR-0012) — drop the legacy ``books.author_id``
