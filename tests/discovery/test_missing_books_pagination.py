@@ -184,39 +184,80 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
 
 
 @pytest.mark.asyncio
-async def test_cross_library_missing_excludes_unreleased_before_tracking_filter(
+async def test_cross_library_missing_filters_before_tracking_and_enriches_only_page(
     monkeypatch,
 ):
+    from app.discovery import language_preferences
     from app.discovery.routers import books as books_router
 
-    async def fake_get_books(**kwargs):
-        assert kwargs["content_type"] == "ebook"
-        return {
-            "books": [
-                {"id": 1, "title": "Released", "is_unreleased": 0},
-                {"id": 2, "title": "Future", "is_unreleased": 1},
-                {"id": 3, "title": "Legacy null", "is_unreleased": None},
-                {"id": 4, "title": "Ignored series", "is_unreleased": 0, "series_list_missing": 0},
-            ],
-            "total": 3,
+    rows = [
+        {
+            "id": n, "title": f"Book {n:05d}", "author_name": "Author",
+            "author_sort_name": "Author", "is_unreleased": 0,
+            "series_list_missing": 1, "content_type": "ebook",
         }
+        for n in range(5005)
+    ]
+    captured = {}
+    enriched = []
 
-    seen_by_tracking_filter = []
+    async def fake_query(db, where_sql, where_params, sort, sort_dir, *, attach=True):
+        captured.update(where_sql=where_sql, attach=attach)
+        return [dict(row) for row in rows]
 
-    async def fake_tracking_filter(rows, content_type):
-        seen_by_tracking_filter.extend(rows)
-        return rows
+    async def fake_run(content_type, query):
+        assert content_type == "ebook"
+        result = await query(object())
+        for row in result:
+            row["library_slug"] = "test-library"
+            row["library_name"] = "Test Library"
+            row["content_type"] = "ebook"
+        return result
 
-    monkeypatch.setattr(books_router, "get_books", fake_get_books)
+    async def fake_tracking_filter(candidates, content_type):
+        captured["tracking_count"] = len(candidates)
+        captured["tracking_content_type"] = content_type
+        return candidates
+
+    class DummyDB:
+        async def close(self):
+            pass
+
+    async def fake_get_db(slug=None):
+        assert slug == "test-library"
+        return DummyDB()
+
+    async def fake_attach(db, books):
+        enriched.extend(book["id"] for book in books)
+
+    monkeypatch.setattr(books_router, "_query_books_for_lib", fake_query)
+    monkeypatch.setattr(books_router, "run_across_libraries", fake_run)
     monkeypatch.setattr(
         books_router, "_apply_tracking_mode_filter", fake_tracking_filter,
     )
+    monkeypatch.setattr(books_router, "get_db", fake_get_db)
+    monkeypatch.setattr(books_router, "attach_contributors", fake_attach)
+    monkeypatch.setattr(language_preferences, "language_is_allowed", lambda *a: True)
 
-    result = await _missing(content_type="ebook", per_page=10)
+    result = await _missing(
+        content_type="ebook", page=2, per_page=2,
+    )
 
-    assert [book["id"] for book in seen_by_tracking_filter] == [1, 3]
-    assert [book["id"] for book in result["books"]] == [1, 3]
-    assert result["total"] == 2
+    # Missing/future/series-opt-out constraints are applied in each
+    # library's SQL before rows reach the tracking-mode filter.
+    assert "b.owned=0" in captured["where_sql"]
+    assert "COALESCE(b.is_unreleased, 0)=0" in captured["where_sql"]
+    assert "COALESCE(s.list_missing, 1)=1" in captured["where_sql"]
+    assert captured["attach"] is False
+    assert captured["tracking_count"] == 5005
+    assert captured["tracking_content_type"] == "ebook"
+
+    # No arbitrary 5,000-row cap: totals and later pages remain complete.
+    assert result["total"] == 5005
+    assert [book["id"] for book in result["books"]] == [2, 3]
+
+    # Contributor details are only loaded for the two returned rows.
+    assert enriched == [2, 3]
 
 @pytest.mark.asyncio
 async def test_active_missing_applies_series_author_and_global_language_precedence(
