@@ -568,7 +568,7 @@ async def test_upstream_schema_v95_upgrades_additively_to_fork_v98(env):
 
     await init_db("test")
 
-    version = await _q("PRAGMA user_version")
+    version = await _q("SELECT user_version FROM pragma_user_version")
     assert version[0][0] == 98
     author_row = await _q(
         "SELECT list_missing, language_preferences FROM authors WHERE id=?",
