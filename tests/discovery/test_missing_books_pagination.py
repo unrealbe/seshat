@@ -436,7 +436,7 @@ async def test_cross_library_sql_preserves_language_and_tracking_precedence(
         return [preference]
 
     monkeypatch.setattr(work_preferences, "list_preferences", fake_preferences)
-    monkeypatch.setattr(work_preferences, "_global_default", lambda: "both")
+    monkeypatch.setattr(work_preferences, "_global_default", lambda: "audiobook")
 
     async def fake_run(content_type, query):
         assert content_type == "all"
@@ -469,15 +469,16 @@ async def test_cross_library_sql_preserves_language_and_tracking_precedence(
 
     # Series overrides author; author overrides global; unknown language
     # remains visible. The per-author ebook-only preference excludes the
-    # audiobook library while retaining the ebook candidates.
-    assert {book["title"] for book in result["books"]} == {
-        "Author English",
-        "Series Dutch",
-        "Series Unknown",
-        "Global German",
+    # audiobook library for this author while the global audiobook default
+    # remains in force for the other author.
+    assert {(book["title"], book["content_type"]) for book in result["books"]} == {
+        ("Author English", "ebook"),
+        ("Series Dutch", "ebook"),
+        ("Series Unknown", "ebook"),
+        ("Global German", "audiobook"),
     }
     assert result["total"] == 4
-    assert {book["content_type"] for book in result["books"]} == {"ebook"}
+    assert {book["content_type"] for book in result["books"]} == {"ebook", "audiobook"}
 
 
 @pytest.mark.asyncio
