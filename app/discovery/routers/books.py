@@ -396,25 +396,26 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         library_type = library.get("content_type") or "ebook"
         params = query_params + [library_type]
 
-        count_row = await (await db.execute(
-            "SELECT COUNT(*) AS c FROM books b "
-            "JOIN book_authors bpa ON bpa.book_id=b.id AND bpa.position=0 "
-            "JOIN authors a ON a.id=bpa.author_id "
-            "LEFT JOIN series s ON b.series_id=s.id "
-            f"WHERE {where_sql}",
-            params,
-        )).fetchone()
-        count = count_row["c"]
-        if not count:
-            return [], 0
-
-        limit = min(count, candidate_limit)
+        # The window count gives an exact total without a second full
+        # predicate scan. SQLite still returns only the bounded top-K rows.
+        cross_select = _BOOKS_SELECT_X.replace(
+            "SELECT b.*,",
+            "SELECT COUNT(*) OVER() AS _missing_total, b.*,",
+            1,
+        )
+        limit = candidate_limit
         rows = await (await db.execute(
-            f"{_BOOKS_SELECT_X} WHERE {where_sql} "
+            f"{cross_select} WHERE {where_sql} "
             f"ORDER BY {order_by} LIMIT ?",
             params + [limit],
         )).fetchall()
-        return [dict(row) for row in rows], count
+        if not rows:
+            return [], 0
+        count = rows[0]["_missing_total"]
+        books = [dict(row) for row in rows]
+        for book in books:
+            book.pop("_missing_total", None)
+        return books, count
 
     rows, total = await run_across_libraries_with_counts(content_type, q)
     window, _ = sort_and_paginate(
