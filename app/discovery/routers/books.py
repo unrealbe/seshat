@@ -22,6 +22,7 @@ from app.discovery.filtered_rows import HIDE_SET, SHOW_SET
 from app.discovery.database import get_db, HF, cleanup_empty_series, attach_contributors, load_contributors
 from app.discovery.cross_library import (
     run_across_libraries,
+    run_across_libraries_with_counts,
     sort_and_paginate,
     sort_key_for,
 )
@@ -302,42 +303,122 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         finally:
             await db.close()
 
-    # Cross-library path. Fetch the complete *filtered* candidate set from
-    # each library so tracking-mode preferences are applied before global
-    # pagination (a per-library LIMIT would produce short/incorrect pages).
-    # The expensive contributor aggregation is deferred until after the
-    # global page is selected; this avoids enriching thousands of rows when
-    # the UI only needs one page.
+    # Cross-library path. Apply every filter in SQLite and fetch only each
+    # library's top (offset + page size) rows. A row below that per-library
+    # cutoff cannot enter the requested global page, so this is exact rather
+    # than an approximate page window.
     where_sql, where_params = _build_books_where(
         search, author_id, series_id, False, book_type, mam_status,
         include_hidden, False, hide_short,
     )
+    from app.discovery.language_preferences import normalize_preferences
+    from app.works.normalize import normalize_author
+    from app.works.preferences import list_preferences, _global_default
+
+    default_languages = load_settings().get(
+        "missing_books_default_languages", [],
+    )
+    try:
+        normalized_defaults = normalize_preferences(default_languages)
+    except ValueError:
+        # Match the active-library path: invalid global preferences fail open.
+        normalized_defaults = []
+    default_json = json.dumps(normalized_defaults or [])
+
+    preferences = await list_preferences()
+    tracking_json = json.dumps({
+        pref.normalized_name: pref.tracking_mode for pref in preferences
+    }, ensure_ascii=False)
+    global_tracking_mode = _global_default()
+
+    # Series override > author override > global default. Unknown book
+    # languages always remain visible. Malformed stored JSON fails open.
+    language_pref = (
+        "CASE WHEN json_valid(COALESCE(s.language_preferences, "
+        "a.language_preferences, ?)) "
+        "THEN COALESCE(s.language_preferences, a.language_preferences, ?) "
+        "ELSE '[]' END"
+    )
+    language_clause = (
+        "(normalize_language(b.language) IS NULL OR "
+        + language_pref + " = '[]' OR EXISTS ("
+        "SELECT 1 FROM json_each(" + language_pref + ") AS allowed "
+        "WHERE normalize_language(allowed.value) = normalize_language(b.language)))"
+    )
+    # Tracking preferences live in the shared works database, not in each
+    # library DB. JSON1 lets each library apply the same normalized-name
+    # lookup without issuing one query per author.
+    tracking_clause = (
+        "COALESCE((SELECT tracking.value FROM json_each(?) AS tracking "
+        "WHERE tracking.key = normalize_author(a.name)), ?) "
+        "IN ('both', ?)"
+    )
     where_sql = (
         f"({where_sql}) AND b.owned=0 "
         "AND COALESCE(b.is_unreleased, 0)=0 "
-        "AND COALESCE(s.list_missing, 1)=1"
+        "AND COALESCE(s.list_missing, 1)=1 "
+        f"AND {language_clause} AND {tracking_clause}"
+    )
+    query_params = (
+        where_params + [default_json] * 4
+        + [tracking_json, global_tracking_mode]
     )
 
-    async def q(db):
-        return await _query_books_for_lib(
-            db, where_sql, where_params, sort, sort_dir, attach=False,
-        )
+    direction = "DESC" if sort_dir == "desc" else "ASC"
+    order_expressions = {
+        "title": "py_lower(COALESCE(b.title, ''))",
+        "author": (
+            "py_lower(COALESCE(NULLIF(a.sort_name, ''), a.name, '')), "
+            "py_lower(COALESCE(b.title, ''))"
+        ),
+        "series": (
+            "CASE WHEN COALESCE(s.name, '') = '' THEN 1 ELSE 0 END, "
+            "py_lower(COALESCE(s.name, '')), "
+            "COALESCE(b.series_index, 0.0), "
+            "py_lower(COALESCE(b.title, ''))"
+        ),
+        "date": "COALESCE(b.pub_date, '')",
+        "added": "COALESCE(b.first_seen_at, 0.0)",
+    }
+    order_by = order_expressions.get(sort, order_expressions["title"])
+    order_by = ", ".join(
+        f"{expression} {direction}" for expression in order_by.split(", ")
+    ) + ", b.id ASC"
+    candidate_limit = (page - 1) * per_page + per_page
 
-    rows = await run_across_libraries(content_type, q)
-    from app.discovery.language_preferences import language_is_allowed
-    default_languages = load_settings().get("missing_books_default_languages", [])
-    missing_books = [
-        book for book in rows
-        if language_is_allowed(
-            book.get("language"),
-            book.get("series_language_preferences"),
-            book.get("author_language_preferences"),
-            default_languages,
+    async def q(db, library):
+        # Keep SQLite ordering identical to the Python global sort, including
+        # Unicode lowercasing and the None/empty fallbacks in SORT_KEYS.
+        await db.create_function("normalize_author", 1, normalize_author)
+        await db.create_function(
+            "py_lower", 1, lambda value: (value or "").lower(),
         )
-    ]
-    filtered = await _apply_tracking_mode_filter(missing_books, content_type)
-    window, total = sort_and_paginate(
-        filtered,
+        library_type = library.get("content_type") or "ebook"
+        params = query_params + [library_type]
+
+        count_row = await (await db.execute(
+            "SELECT COUNT(*) AS c FROM books b "
+            "JOIN book_authors bpa ON bpa.book_id=b.id AND bpa.position=0 "
+            "JOIN authors a ON a.id=bpa.author_id "
+            "LEFT JOIN series s ON b.series_id=s.id "
+            f"WHERE {where_sql}",
+            params,
+        )).fetchone()
+        count = count_row["c"]
+        if not count:
+            return [], 0
+
+        limit = min(count, candidate_limit)
+        rows = await (await db.execute(
+            f"{_BOOKS_SELECT_X} WHERE {where_sql} "
+            f"ORDER BY {order_by} LIMIT ?",
+            params + [limit],
+        )).fetchall()
+        return [dict(row) for row in rows], count
+
+    rows, total = await run_across_libraries_with_counts(content_type, q)
+    window, _ = sort_and_paginate(
+        rows,
         sort_key=sort_key_for(sort),
         reverse=(sort_dir == "desc"),
         page=page,
