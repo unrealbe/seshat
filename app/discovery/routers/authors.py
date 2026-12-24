@@ -2086,7 +2086,7 @@ async def get_author_language_preferences(aid: int, slug: Optional[str] = None):
 
 @router.put("/authors/{aid}/language-preferences")
 async def put_author_language_preferences(aid: int, data: dict = Body(...), slug: Optional[str] = None):
-    """Set the author's allowed languages; null inherits the global default, [] allows all."""
+    """Set allowed languages; omitted/null inherits the global default, [] allows all."""
     from app.discovery.language_preferences import encode_preferences, normalize_preferences
     try:
         languages = normalize_preferences(data.get("languages"))
