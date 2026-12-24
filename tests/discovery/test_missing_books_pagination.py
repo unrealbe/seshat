@@ -267,7 +267,7 @@ async def test_cross_library_missing_filters_in_sql_and_fetches_only_top_k(
 
     # All eligibility filters, book-language preferences, and tracking-mode
     # preferences are pushed into the per-library SQL query.
-    select_sql = next(sql for sql in captured["sql"] if "SELECT b.*" in sql)
+    select_sql = captured["sql"][0]
     assert "b.owned=0" in select_sql
     assert "COALESCE(b.is_unreleased, 0)=0" in select_sql
     assert "COALESCE(s.list_missing, 1)=1" in select_sql
