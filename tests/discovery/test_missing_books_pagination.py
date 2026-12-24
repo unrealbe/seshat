@@ -445,8 +445,8 @@ async def test_cross_library_sql_preserves_language_and_tracking_precedence(
             merged = []
             total = 0
             for slug, library_type in (
-                ("test-ebook", "ebook"),
-                ("test-audiobook", "audiobook"),
+                ("test", "ebook"),
+                ("test", "audiobook"),
             ):
                 rows, count = await query(
                     db, {"slug": slug, "content_type": library_type},
