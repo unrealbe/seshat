@@ -32,6 +32,7 @@ import MobileBooksPage from "./MobileBooksPage";
 import type {
   Book,
   BookAction,
+  NavFn,
 } from "../types";
 
 interface BooksPageProps {
@@ -53,6 +54,7 @@ interface BooksPageProps {
   // no way to surface them without scrolling past discovered misses).
   showOwnedFilter?: boolean;
   showMissingFilters?: boolean;
+  onNav?: NavFn;
 }
 
 // Bulk-action response shapes. All of them may carry an `error` string
@@ -98,6 +100,7 @@ function DesktopBooksPage({
   showFormatTabs = true,
   showOwnedFilter = false,
   showMissingFilters = false,
+  onNav,
 }: BooksPageProps) {
   const t = useTheme();
   const [vm, setVm] = usePersist<ViewMode>(`bp_${title}_vm`, "grid");
@@ -444,15 +447,43 @@ function DesktopBooksPage({
   const viewProps = { selMode, sel, onToggleSel: toggleSel };
   let content: React.ReactNode;
   if (grp === "author" && groupedEntries) {
-    content = groupedEntries.map(([name, books]) => (
-      <Section key={name} title={name} count={books.length} defaultOpen={!allCollapsed}>
+    content = groupedEntries.map(([name, books]) => {
+      const first = books[0];
+      const authorArg = first?.author_id
+        ? (first.library_slug ? `${first.library_slug}:${first.author_id}` : first.author_id)
+        : null;
+      const heading = authorArg !== null && onNav ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onNav("disc-author-detail", authorArg);
+          }}
+          title={`Open ${name} to review series and owned books`}
+          style={{
+            border: 0,
+            padding: 0,
+            background: "transparent",
+            color: t.accent,
+            font: "inherit",
+            fontWeight: 700,
+            cursor: "pointer",
+            textAlign: "left",
+          }}
+        >
+          {name} ↗
+        </button>
+      ) : name;
+      return (
+      <Section key={name} title={heading} count={books.length} defaultOpen={!allCollapsed}>
         {vm === "list" ? (
           <BList books={books} onAction={onAction} onBookClick={toggleSb} showAuthor={false} {...viewProps} />
         ) : (
           <BGrid books={books} onAction={onAction} onBookClick={toggleSb} showAuthor={false} {...viewProps} />
         )}
       </Section>
-    ));
+      );
+    });
   } else if (grp === "series" && groupedEntries) {
     content = groupedEntries.map(([name, books]) => (
       <Section key={name} title={name} count={books.length} defaultOpen={!allCollapsed}>
