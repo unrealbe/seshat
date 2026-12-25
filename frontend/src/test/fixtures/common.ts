@@ -60,6 +60,7 @@ export const orchardSeries: Series = {
   author_book_count: 3,
   owned_count: 1,
   missing_count: 2,
+  list_missing: 1,
   multi_author: 0,
   author_mode: "per_author",
   is_owner: true,
