@@ -282,16 +282,18 @@ function IS({
       count={countStr}
       defaultOpen={!collapsed}
       right={
-        <>
-          {quickPick}
-          <ListSeriesMissingSwitch
-            seriesId={series.id}
-            slug={librarySlug}
-            seriesName={series.name}
-            initialOn={series.list_missing}
-            onChanged={onListMissingChanged}
-          />
-        </>
+        series.list_missing !== undefined ? (
+          <>
+            {quickPick}
+            <ListSeriesMissingSwitch
+              seriesId={series.id}
+              slug={librarySlug}
+              seriesName={series.name}
+              initialOn={series.list_missing}
+              onChanged={onListMissingChanged}
+            />
+          </>
+        ) : quickPick
       }
     >
       {ld ? (
