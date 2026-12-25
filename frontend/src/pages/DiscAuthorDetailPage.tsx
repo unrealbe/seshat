@@ -288,6 +288,7 @@ function IS({
             seriesId={series.id}
             slug={librarySlug}
             seriesName={series.name}
+            initialOn={series.list_missing}
             onChanged={onListMissingChanged}
           />
         </>
