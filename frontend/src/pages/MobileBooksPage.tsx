@@ -11,6 +11,7 @@
 // shared via a hook. Kept additive while we iterate; eligible for
 // a useBooksPageData() extraction in a follow-up.
 import { useState } from "react";
+import type { NavFn } from "../types";
 import { api } from "../api";
 import { useTheme } from "../theme";
 import { useBookSidebar } from "../hooks/useBookSidebar";
@@ -39,6 +40,7 @@ export interface MobileBooksPageProps {
   showFormatTabs?: boolean;
   showOwnedFilter?: boolean;
   showMissingFilters?: boolean;
+  onNav?: NavFn;
 }
 
 const SORT_OPTIONS: { value: string; label: string }[] = [
