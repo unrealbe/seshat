@@ -81,7 +81,7 @@ describe("ListSeriesMissingSwitch", () => {
         "/discovery/series/9/list-missing",
         expect.any(AbortSignal),
       );
-      expect(screen.getByRole("checkbox", { name: /List missing/i })).not.toBeChecked();
+      expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
     });
   });
 });
