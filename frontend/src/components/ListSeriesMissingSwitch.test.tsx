@@ -76,4 +76,6 @@ describe("ListSeriesMissingSwitch", () => {
 
     expect(screen.queryByRole("checkbox", { name: /List missing/i })).toBeNull();
     expect(mockGet).not.toHaveBeenCalled();
-  });});
+  });
+});
+
