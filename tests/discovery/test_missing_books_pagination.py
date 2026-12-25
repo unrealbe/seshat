@@ -549,9 +549,9 @@ async def test_upstream_schema_v95_upgrades_additively_to_fork_v98(env):
     """An upstream v95 library DB receives only the three fork migrations."""
     from app.discovery.database import MIGRATIONS, init_db
 
-    # v95 is the current upstream migration count. The fork appends three
-    # migrations: series.list_missing and author/series language preferences.
-    assert len(MIGRATIONS) == 98
+    # Upstream has 94 migrations. The fork appends three:
+    # series.list_missing and author/series language preferences.
+    assert len(MIGRATIONS) == 97
     author = await _author("Upgrade Compatibility Author")
     series = await _series("Upgrade Compatibility Series")
     book = await _book("Existing book survives upgrade", author, series_id=series)
@@ -559,17 +559,17 @@ async def test_upstream_schema_v95_upgrades_additively_to_fork_v98(env):
     await _q("UPDATE authors SET list_missing=0 WHERE id=?", (author,))
     await _q("UPDATE series SET author_mode='per' WHERE id=?", (series,))
 
-    # Recreate the schema boundary of an upstream v95 database: these
+    # Recreate the schema boundary of an upstream v94 database: these
     # three columns do not exist yet, while pre-existing user data does.
     await _q("ALTER TABLE series DROP COLUMN language_preferences")
     await _q("ALTER TABLE series DROP COLUMN list_missing")
     await _q("ALTER TABLE authors DROP COLUMN language_preferences")
-    await _q("PRAGMA user_version = 95")
+    await _q("PRAGMA user_version = 94")
 
     await init_db("test")
 
     version = await _q("SELECT user_version FROM pragma_user_version")
-    assert version[0][0] == 98
+    assert version[0][0] == 97
     author_row = await _q(
         "SELECT list_missing, language_preferences FROM authors WHERE id=?",
         (author,),
