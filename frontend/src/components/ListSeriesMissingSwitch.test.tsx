@@ -31,7 +31,7 @@ describe("ListSeriesMissingSwitch", () => {
       />,
     );
 
-    expect(screen.getByRole("checkbox", { name: /List missing/i })).toBeChecked();
+    expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(true);
     expect(mockGet).not.toHaveBeenCalled();
   });
 
@@ -58,7 +58,7 @@ describe("ListSeriesMissingSwitch", () => {
         { on: false },
       );
       expect(onChanged).toHaveBeenCalledOnce();
-      expect(screen.getByRole("checkbox", { name: /List missing/i })).not.toBeChecked();
+      expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
     });
     expect(success).toHaveBeenCalledWith(
       "Discworld: 12 missing book(s) hidden from the list",
