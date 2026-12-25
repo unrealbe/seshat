@@ -545,8 +545,8 @@ async def test_invalid_global_language_default_fails_open(env, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_upstream_schema_v95_upgrades_additively_to_fork_v98(env):
-    """An upstream v95 library DB receives only the three fork migrations."""
+async def test_upstream_schema_v94_upgrades_additively_to_fork_v97(env):
+    """An upstream v94 library DB receives only the three fork migrations."""
     from app.discovery.database import MIGRATIONS, init_db
 
     # Upstream has 94 migrations. The fork appends three:
@@ -580,7 +580,7 @@ async def test_upstream_schema_v95_upgrades_additively_to_fork_v98(env):
         "FROM series WHERE id=?",
         (series,),
     )
-    assert tuple(series_row[0]) == ("per", 1, None)
+    assert tuple(series_row[0]) == ("per_author", 1, None)
     assert (await _q("SELECT title FROM books WHERE id=?", (book,)))[0][0] == (
         "Existing book survives upgrade"
     )
