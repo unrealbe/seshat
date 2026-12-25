@@ -15,15 +15,19 @@ export function ListSeriesMissingSwitch({
   seriesId,
   slug,
   seriesName,
+  initialOn,
   onChanged,
 }: {
   seriesId: number;
   slug?: string | null;
   seriesName: string;
+  initialOn?: number | boolean;
   onChanged?: () => void;
 }) {
   const t = useTheme();
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState<Status | null>(
+    initialOn === undefined ? null : { on: Boolean(initialOn), missing: 0 },
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const path = `/discovery/series/${seriesId}/list-missing${slug ? `?slug=${encodeURIComponent(slug)}` : ""}`;
@@ -39,10 +43,14 @@ export function ListSeriesMissingSwitch({
   }, [path]);
 
   useEffect(() => {
+    if (initialOn !== undefined) {
+      setStatus((current) => current ?? { on: Boolean(initialOn), missing: 0 });
+      return;
+    }
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [initialOn, load]);
 
   const toggle = async () => {
     if (!status || busy) return;
@@ -58,7 +66,7 @@ export function ListSeriesMissingSwitch({
           ? `${seriesName}: ${result.shown ?? 0} missing book(s) restored to the list`
           : `${seriesName}: ${result.hidden ?? 0} missing book(s) hidden from the list`,
       );
-      await load();
+      setStatus({ on: result.on, missing: result.on ? (result.shown ?? 0) : 0 });
       onChanged?.();
     } catch (e) {
       toast.error((e as Error).message || "Couldn't change the series setting");
@@ -88,7 +96,7 @@ export function ListSeriesMissingSwitch({
       }}
     >
       <input type="checkbox" checked={status.on} disabled={busy} onChange={toggle} />
-      List missing ({status.missing.toLocaleString()})
+      List missing
     </label>
   );
 }
