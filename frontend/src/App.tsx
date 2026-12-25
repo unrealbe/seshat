@@ -160,7 +160,7 @@ function renderPage(
 
     // Discovery pages (use onNav prop + useTheme context)
     case "disc-library":       return <DiscBooksPage title="Library" apiPath="/discovery/books" extraParams={{owned: "1"}} />;
-    case "disc-missing":       return <DiscBooksPage title="Missing" apiPath="/discovery/missing" showFormatTabs={false} showMissingFilters />;
+    case "disc-missing":       return <DiscBooksPage title="Missing" apiPath="/discovery/missing" showFormatTabs={false} showMissingFilters onNav={nav} />;
     case "disc-upcoming":      return <DiscBooksPage title="Upcoming" apiPath="/discovery/upcoming" />;
     case "disc-authors":       return <DiscAuthorsPage onNav={nav} />;
     case "disc-author-detail": return <DiscAuthorDetailPage authorId={pageArg as number} onNav={nav} />;
