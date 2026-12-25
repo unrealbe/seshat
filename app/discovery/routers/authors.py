@@ -324,7 +324,7 @@ async def _author_detail_for_slug(slug: str, aid: int) -> Optional[dict]:
                            JOIN book_authors ba2 ON ba2.book_id=b2.id
                            WHERE ba2.author_id=? AND b2.series_id IS NOT NULL)
             GROUP BY s.id
-            HAVING author_visible_count > 0
+            HAVING author_visible_count > 0 OR s.list_missing = 0
             ORDER BY s.name""",
             (aid, aid)
         )).fetchall()
