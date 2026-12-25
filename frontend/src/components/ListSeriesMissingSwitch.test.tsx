@@ -66,9 +66,7 @@ describe("ListSeriesMissingSwitch", () => {
     success.mockRestore();
   });
 
-  it("loads the current state when no initial value is available", async () => {
-    mockGet.mockResolvedValue({ on: false, missing: 7 });
-
+  it("does not issue a fallback request when the series state is absent", () => {
     render(
       <ListSeriesMissingSwitch
         seriesId={9}
@@ -76,12 +74,6 @@ describe("ListSeriesMissingSwitch", () => {
       />,
     );
 
-    await waitFor(() => {
-      expect(mockGet).toHaveBeenCalledWith(
-        "/discovery/series/9/list-missing",
-        expect.any(AbortSignal),
-      );
-      expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
-    });
-  });
-});
+    expect(screen.queryByRole("checkbox", { name: /List missing/i })).toBeNull();
+    expect(mockGet).not.toHaveBeenCalled();
+  });});
