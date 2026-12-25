@@ -93,6 +93,39 @@ async def test_series_with_all_books_hidden_is_omitted(client):
     assert r.json()["series"] == []
 
 
+async def test_series_hidden_by_its_missing_switch_remains_available_to_restore(client):
+    """A series hidden by list_missing=0 must remain on author detail.
+
+    Otherwise turning off the last missing book removes the only route
+    back to that series' switch; the Missing Books filter can restore it,
+    but the author detail should remain self-service too.
+    """
+    from app.discovery.database import get_db
+
+    aid = await _seed("Alice Author", "Mercy Temple",
+                      [("Book 1", 1), ("Book 2", 1)])
+    db = await get_db()
+    try:
+        await db.execute(
+            "UPDATE series SET list_missing=0 WHERE name='Mercy Temple'"
+        )
+        await db.execute(
+            "UPDATE books SET hidden_reason='series_off' "
+            "WHERE series_id=(SELECT id FROM series WHERE name='Mercy Temple')"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    r = await client.get(f"/api/discovery/authors/{aid}")
+    assert r.status_code == 200
+    series = r.json()["series"]
+    assert len(series) == 1
+    assert series[0]["name"] == "Mercy Temple"
+    assert series[0]["list_missing"] == 0
+    assert series[0]["book_count"] == 0
+
+
 async def test_series_with_one_visible_book_still_appears(client):
     aid = await _seed("Alice Author", "Mercy Temple",
                       [("Book 1", 0), ("Book 2", 1)])
