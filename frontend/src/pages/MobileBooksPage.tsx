@@ -11,11 +11,13 @@
 // shared via a hook. Kept additive while we iterate; eligible for
 // a useBooksPageData() extraction in a follow-up.
 import { useState } from "react";
+import { api } from "../api";
 import { useTheme } from "../theme";
 import { useBookSidebar } from "../hooks/useBookSidebar";
 import { useMamEnabled } from "../hooks/useMamEnabled";
 import { useBooksList } from "../hooks/useBooksList";
 import { REASON_GROUPS } from "../lib/bookFilters";
+import { toast } from "../lib/toast";
 import { BookSidebar } from "../components/BookSidebar";
 import { Ic } from "../icons";
 import {
@@ -36,6 +38,7 @@ export interface MobileBooksPageProps {
   showAuthor?: boolean;
   showFormatTabs?: boolean;
   showOwnedFilter?: boolean;
+  showMissingFilters?: boolean;
 }
 
 const SORT_OPTIONS: { value: string; label: string }[] = [
@@ -61,6 +64,7 @@ export default function MobileBooksPage({
   showAuthor = true,
   showFormatTabs = true,
   showOwnedFilter = false,
+  showMissingFilters = false,
 }: MobileBooksPageProps) {
   const t = useTheme();
   const {
@@ -68,10 +72,49 @@ export default function MobileBooksPage({
     q, setQ, sort, setSort, fmt, setFmt, mamFilter, setMamFilter, ownedFilter, setOwnedFilter,
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup, hiddenCounts,
     showShortFilter, hideShort, setHideShort,
-  } = useBooksList({ title, apiPath, extraParams, showFormatTabs, showOwnedFilter });
+    authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
+    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,
+    setAuthorLanguagePreferences, setSeriesLanguagePreferences,
+  } = useBooksList({ title, apiPath, extraParams, showFormatTabs, showOwnedFilter, showMissingFilters });
   const mamOn = useMamEnabled();
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const [sortSheet, setSortSheet] = useState(false);
+  const [selMode, setSelMode] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const toggleSelected = (id: number) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const selectVisible = () => setSelected((prev) => new Set([...prev, ...bks.map((b) => b.id)]));
+  const bulkHideOrRestore = async () => {
+    if (!selected.size) return;
+    const restoring = apiPath === "/discovery/books/hidden";
+    const verb = restoring ? "Restore" : "Hide";
+    if (!window.confirm(`${verb} ${selected.size} selected book(s)?`)) return;
+    setBulkBusy(true);
+    try {
+      const endpoint = restoring ? "/discovery/books/bulk-unhide" : "/discovery/books/bulk-hide";
+      const result = await api.post<{ count?: number; error?: string }>(endpoint, {
+        book_ids: [...selected],
+      });
+      if (result.error) throw new Error(result.error);
+      toast.success(`${verb === "Hide" ? "Hidden" : "Restored"} ${result.count ?? selected.size} book(s)`);
+      setSelected(new Set());
+      setSelMode(false);
+      await load(1);
+    } catch (e) {
+      toast.error((e as Error).message || `Could not ${verb.toLowerCase()} books`);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+  const selectedMissingSeries = seriesOptions.find((s) => String(s.id) === seriesFilter);
+  const selectedMissingAuthor = authorOptions.find((a) => String(a.id) === authorFilter);
+  // Cross-library IDs can collide; bulk actions are only enabled on active-library views.
+  const canBulkSelect = showMissingFilters || (apiPath === "/discovery/books/hidden" && !showFormatTabs);
 
 
 
@@ -97,6 +140,49 @@ export default function MobileBooksPage({
           {ld ? "…" : `${total.toLocaleString()} total`}
         </span>
       </div>
+
+      {canBulkSelect ? (
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <button
+          onClick={() => {
+            setSelMode((value) => !value);
+            if (selMode) setSelected(new Set());
+          }}
+          style={{
+            padding: "8px 12px", borderRadius: 8,
+            border: `1px solid ${t.border}`, background: selMode ? t.accent + "22" : t.bg2,
+            color: selMode ? t.accent : t.text, fontSize: 13, fontWeight: 600,
+          }}
+        >
+          {selMode ? "Cancel selection" : "Select books"}
+        </button>
+        {selMode ? (
+          <>
+            <span style={{ fontSize: 12, color: t.tg }}>{selected.size} selected across pages</span>
+            <button onClick={selectVisible} disabled={bulkBusy || ld} style={{ padding: "8px 10px" }}>
+              Select this page
+            </button>
+            {selected.size > 0 ? (
+              <button
+                onClick={bulkHideOrRestore}
+                disabled={bulkBusy}
+                style={{
+                  padding: "8px 12px", borderRadius: 8, border: "none",
+                  background: t.accent, color: "#fff", fontWeight: 700,
+                }}
+              >
+                {bulkBusy ? "Working…" : apiPath === "/discovery/books/hidden" ? "Restore selected" : "Hide selected"}
+              </button>
+            ) : null}
+            {selected.size > 0 ? (
+              <button onClick={() => setSelected(new Set())} disabled={bulkBusy} style={{ padding: "8px 10px" }}>
+                Clear
+              </button>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+      ) : null}
 
       {/* Search */}
       <MobileInput
@@ -126,6 +212,131 @@ export default function MobileBooksPage({
           ) : undefined
         }
       />
+
+      {showMissingFilters ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <select
+            aria-label="Filter missing books by author"
+            value={authorFilter}
+            onChange={(e) => setAuthorFilter(e.target.value)}
+            style={{
+              width: "100%", padding: "10px 12px", borderRadius: 8,
+              border: `1px solid ${t.border}`, background: t.bg2,
+              color: t.text, fontSize: 14,
+            }}
+          >
+            <option value="">All authors</option>
+            {authorOptions.map((a) => (
+              <option key={a.id} value={String(a.id)}>
+                {a.name} {a.list_missing ? `(${a.missing_count})` : "(ignored)"}
+              </option>
+            ))}
+          </select>
+          {selectedMissingAuthor ? (
+                <>
+            <button
+              onClick={async () => {
+                const nextOn = !selectedMissingAuthor.list_missing;
+                if (!nextOn && !window.confirm(
+                  `Stop listing missing books for "${selectedMissingAuthor.name}"? Existing missing books will move to Hidden and can be restored here.`,
+                )) return;
+                try {
+                  await toggleAuthorListMissing(selectedMissingAuthor.id, nextOn);
+                  toast.success(nextOn ? "Author restored to Missing Books" : "Author hidden from Missing Books");
+                } catch (e) {
+                  toast.error((e as Error).message || "Could not update author");
+                }
+              }}
+              style={{
+                width: "100%", padding: "10px 12px", borderRadius: 8,
+                border: `1px solid ${t.border}`, background: t.bg2,
+                color: selectedMissingAuthor.list_missing ? t.text : t.accent,
+                fontSize: 14, fontWeight: 600, cursor: "pointer",
+              }}
+            >
+              {selectedMissingAuthor.list_missing ? "Ignore author" : "Restore author"}
+
+            </button>
+            <button
+              onClick={async () => {
+                const raw = window.prompt("Allowed languages (ISO codes, comma-separated). Enter 'inherit' to use the global default; leave blank to allow all.", selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(",") : "inherit");
+                if (raw === null) return;
+                const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
+                try {
+                  await setAuthorLanguagePreferences(selectedMissingAuthor.id, languages);
+                  toast.success("Author language preference saved");
+                } catch (e) {
+                  toast.error((e as Error).message || "Could not save language preference");
+                }
+              }}
+              style={{ width: "100%", padding: "8px 10px", marginTop: 6 }}
+            >
+              Languages: {selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(", ") || "All" : "Inherit"}
+            </button>
+                          </>
+              ) : null}
+          <select
+            aria-label="Filter missing books by series"
+            value={seriesFilter}
+            onChange={(e) => setSeriesFilter(e.target.value)}
+            style={{
+              width: "100%", padding: "10px 12px", borderRadius: 8,
+              border: `1px solid ${t.border}`, background: t.bg2,
+              color: t.text, fontSize: 14,
+            }}
+          >
+            <option value="">All series</option>
+            {seriesOptions.map((s) => (
+              <option key={s.id} value={String(s.id)}>
+                {s.name} {s.list_missing ? `(${s.missing_count})` : "(ignored)"}
+              </option>
+            ))}
+          </select>
+          {selectedMissingSeries ? (
+                <>
+            <button
+              onClick={async () => {
+                const nextOn = !selectedMissingSeries.list_missing;
+                if (!nextOn && !window.confirm(
+                  `Stop listing missing books in "${selectedMissingSeries.name}"? Existing missing books will move to Hidden and can be restored here.`,
+                )) return;
+                try {
+                  await toggleSeriesListMissing(selectedMissingSeries.id, nextOn);
+                  toast.success(nextOn ? "Series restored to Missing Books" : "Series hidden from Missing Books");
+                } catch (e) {
+                  toast.error((e as Error).message || "Could not update series");
+                }
+              }}
+              style={{
+                width: "100%", padding: "10px 12px", borderRadius: 8,
+                border: `1px solid ${t.border}`, background: t.bg2,
+                color: selectedMissingSeries.list_missing ? t.text : t.accent,
+                fontSize: 14, fontWeight: 600, cursor: "pointer",
+              }}
+            >
+              {selectedMissingSeries.list_missing ? "Ignore entire series" : "Restore series"}
+
+            </button>
+            <button
+              onClick={async () => {
+                const raw = window.prompt("Allowed languages (ISO codes, comma-separated). Enter 'inherit' to use the author's preference; leave blank to allow all.", selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(",") : "inherit");
+                if (raw === null) return;
+                const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
+                try {
+                  await setSeriesLanguagePreferences(selectedMissingSeries.id, languages);
+                  toast.success("Series language preference saved");
+                } catch (e) {
+                  toast.error((e as Error).message || "Could not save language preference");
+                }
+              }}
+              style={{ width: "100%", padding: "8px 10px", marginTop: 6 }}
+            >
+              Languages: {selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(", ") || "All" : "Inherit"}
+            </button>
+                          </>
+              ) : null}
+        </div>
+      ) : null}
 
       {/* Format tabs (Ebook/Audiobook/All) */}
       {showFormatTabs && (
@@ -250,13 +461,33 @@ export default function MobileBooksPage({
         }}
       >
         {bks.map((b) => (
-          <MobileBookCard
-            key={b.id}
-            book={b}
-            onClick={() => setSb(b)}
-            showAuthor={showAuthor}
-            showMamLink={mamOn}
-          />
+          selMode ? (
+            <div key={b.id} style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
+              <input
+                type="checkbox"
+                aria-label={`Select ${b.title}`}
+                checked={selected.has(b.id)}
+                onChange={() => toggleSelected(b.id)}
+                style={{ width: 22, flexShrink: 0, alignSelf: "center" }}
+              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <MobileBookCard
+                  book={b}
+                  onClick={() => setSb(b)}
+                  showAuthor={showAuthor}
+                  showMamLink={mamOn}
+                />
+              </div>
+            </div>
+          ) : (
+            <MobileBookCard
+              key={b.id}
+              book={b}
+              onClick={() => setSb(b)}
+              showAuthor={showAuthor}
+              showMamLink={mamOn}
+            />
+          )
         ))}
       </div>
 

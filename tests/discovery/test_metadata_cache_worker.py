@@ -1856,6 +1856,13 @@ class TestPhaseIScheduleGate:
         worker_under["settings"]["metadata_cache"]["amazon"]["schedule"] = {
             "active_hours": "00:00-23:59", "timezone": "",
         }
+        # Pin the local clock inside the window so a long CI run crossing
+        # midnight cannot change the schedule gate under test.
+        from datetime import datetime as _dt
+        monkeypatch.setattr(
+            metadata_cache_worker, "_resolve_local_now",
+            lambda _tz="": _dt(2026, 5, 22, 12, 0, 0),
+        )
 
         async def _fake_scan(author_id, session):
             return _author_result("Book", author_id=author_id), None
@@ -2688,6 +2695,12 @@ class TestCircuitBreaker:
             "enabled": True, "mode": "scheduled",
             "schedule": {"active_hours": "00:00-23:59", "timezone": ""},
         }
+        # Pin the local clock inside the window; CI may cross midnight.
+        from datetime import datetime as _dt
+        monkeypatch.setattr(
+            metadata_cache_worker, "_resolve_local_now",
+            lambda _tz="": _dt(2026, 5, 22, 12, 0, 0),
+        )
         monkeypatch.setattr(
             metadata_cache_worker, "_seconds_until_next_window_open",
             lambda *_a, **_k: 50000.0,

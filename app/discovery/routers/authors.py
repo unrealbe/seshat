@@ -53,7 +53,7 @@ logger = logging.getLogger("seshat.discovery")
 router = APIRouter(prefix="/api/discovery", tags=["authors"])
 
 
-def _build_authors_sql(search, has_missing, book_type, include_orphans, sort, sort_dir):
+def _build_authors_sql(search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing=None):
     q = (
         f"SELECT a.*, "
         f"COUNT(DISTINCT CASE WHEN {HF} AND COALESCE(b.is_omnibus,0)=0 THEN b.id END) as total_books, "
@@ -77,6 +77,8 @@ def _build_authors_sql(search, has_missing, book_type, include_orphans, sort, so
     p: list = []; c: list[str] = []
     if search:
         c.append("a.name LIKE ?"); p.append(f"%{search}%")
+    if list_missing is not None:
+        c.append("a.list_missing = ?"); p.append(1 if list_missing else 0)
     if book_type == "series":
         c.append("b.series_id IS NOT NULL")
     elif book_type == "standalone":
@@ -104,7 +106,7 @@ def _build_authors_sql(search, has_missing, book_type, include_orphans, sort, so
 
 
 @router.get("/authors")
-async def get_authors(search: str = Query(None), sort: str = Query("name"), sort_dir: str = Query("asc"), has_missing: bool = Query(None), book_type: str = Query(None), include_orphans: bool = Query(False), content_type: str = Query(None)):
+async def get_authors(search: str = Query(None), sort: str = Query("name"), sort_dir: str = Query("asc"), has_missing: bool = Query(None), book_type: str = Query(None), include_orphans: bool = Query(False), content_type: str = Query(None), list_missing: bool | None = Query(None)):
     """List authors.
 
     `content_type` selects active-library (omitted) vs. cross-library
@@ -119,7 +121,7 @@ async def get_authors(search: str = Query(None), sort: str = Query("name"), sort
     """
     if content_type:
         sql, params = _build_authors_sql(
-            search, has_missing, book_type, include_orphans, sort, sort_dir,
+            search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing,
         )
 
         async def q(db):
@@ -249,7 +251,7 @@ async def get_authors(search: str = Query(None), sort: str = Query("name"), sort
     db = await get_db()
     try:
         sql, p = _build_authors_sql(
-            search, has_missing, book_type, include_orphans, sort, sort_dir,
+            search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing,
         )
         return {"authors": [dict(r) for r in await (await db.execute(sql, p)).fetchall()]}
     finally:
@@ -2064,6 +2066,44 @@ async def trigger_author_full_rescan(
         scan_type_single="single_author_full",
         scan_type_cross="single_author_full_cross",
     )
+
+
+@router.get("/authors/{aid}/language-preferences")
+async def get_author_language_preferences(aid: int, slug: Optional[str] = None):
+    """Return this author's Missing Books language override (null = inherit)."""
+    from app.discovery.language_preferences import decode_preferences
+    db = await get_db(slug or get_active_library())
+    try:
+        row = await (await db.execute(
+            "SELECT language_preferences FROM authors WHERE id = ?", (aid,),
+        )).fetchone()
+        if row is None:
+            raise HTTPException(404)
+        return {"languages": decode_preferences(row["language_preferences"])}
+    finally:
+        await db.close()
+
+
+@router.put("/authors/{aid}/language-preferences")
+async def put_author_language_preferences(aid: int, data: dict = Body(...), slug: Optional[str] = None):
+    """Set the author's allowed languages; null inherits the global default, [] allows all."""
+    from app.discovery.language_preferences import encode_preferences, normalize_preferences
+    try:
+        languages = normalize_preferences(data.get("languages"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    db = await get_db(slug or get_active_library())
+    try:
+        cur = await db.execute(
+            "UPDATE authors SET language_preferences = ? WHERE id = ?",
+            (encode_preferences(languages), aid),
+        )
+        if not cur.rowcount:
+            raise HTTPException(404)
+        await db.commit()
+        return {"ok": True, "languages": languages}
+    finally:
+        await db.close()
 
 
 @router.get("/authors/{aid}/list-missing")

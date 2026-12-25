@@ -30,10 +30,13 @@ export interface UseBooksListOptions {
   /** Sent as `sort_dir` when given (desktop). */
   sortDir?: string;
   perPage?: number;
+  /** Show author and series filters on the Missing Books page. */
+  showMissingFilters?: boolean;
 }
 
 export function useBooksList({
   title, apiPath, extraParams, showFormatTabs, showOwnedFilter, sortOverride, sortDir, perPage = 60,
+  showMissingFilters = false,
 }: UseBooksListOptions) {
   const [bks, setBks] = useState<Book[]>([]);
   const [total, setTotal] = useState(0);
@@ -53,6 +56,40 @@ export function useBooksList({
   const showShortFilter = SHORT_FILTER_PATHS.includes(apiPath);
   const [hideShort, setHideShort] = usePersist<boolean>(`bp_${title}_hide_short`, false);
   const [reasonCounts, setReasonCounts] = useState<Record<string, number>>({});
+  const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
+  const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
+  const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
+  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
+
+  // Load filter choices independently of the paginated book list.
+  // Include ignored series so the user can restore them from this page.
+  const refreshMissingOptions = useCallback(async () => {
+    const [authors, ignoredAuthors, series] = await Promise.all([
+      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+        "/discovery/authors?has_missing=true&sort=missing&sort_dir=desc",
+      ),
+      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+        "/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc",
+      ),
+      api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+        "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
+      ),
+    ]);
+    const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }>();
+    for (const author of [...(authors.authors ?? []), ...(ignoredAuthors.authors ?? [])]) {
+      mergedAuthors.set(author.id, author);
+    }
+    setAuthorOptions([...mergedAuthors.values()].sort((a, b) => a.name.localeCompare(b.name)));
+    setSeriesOptions(series.series ?? []);
+  }, []);
+
+  useEffect(() => {
+    if (!showMissingFilters) return;
+    refreshMissingOptions().catch(() => {
+      // Filters are an enhancement; keep the book list usable if an
+      // options request fails. The user can still search by text.
+    });
+  }, [showMissingFilters, refreshMissingOptions]);
 
   const sortParam = sortOverride ?? sort;
 
@@ -61,6 +98,8 @@ export function useBooksList({
       setLd(true);
       const init: Record<string, string> = { search: q, sort: sortParam };
       if (sortDir !== undefined) init.sort_dir = sortDir;
+      if (showMissingFilters && authorFilter) init.author_id = authorFilter;
+      if (showMissingFilters && seriesFilter) init.series_id = seriesFilter;
       init.per_page = String(perPage);
       init.page = String(page);
       for (const [k, v] of Object.entries(extraParams)) init[k] = String(v);
@@ -94,7 +133,8 @@ export function useBooksList({
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [q, sortParam, sortDir, apiPath, mamFilter, fmt, showFormatTabs, showOwnedFilter, ownedFilter, perPage,
-     hiddenTabs, hiddenTab, reasonGroup, showShortFilter, hideShort],
+     hiddenTabs, hiddenTab, reasonGroup, showShortFilter, hideShort,
+     showMissingFilters, authorFilter, seriesFilter],
   );
 
   useEffect(() => {
@@ -104,6 +144,34 @@ export function useBooksList({
   }, [load]);
 
   const totalPages = Math.max(1, Math.ceil(total / perPage));
+
+  /** Turn the existing per-author Missing Books switch on or off. */
+  const toggleAuthorListMissing = async (authorId: number, on: boolean) => {
+    await api.put(`/discovery/authors/${authorId}/list-missing`, { on });
+    await refreshMissingOptions();
+    await load(1);
+  };
+
+  /** Ignore or restore a whole series; only series_off rows are restored. */
+  const toggleSeriesListMissing = async (seriesId: number, on: boolean) => {
+    await api.put(`/discovery/series/${seriesId}/list-missing`, { on });
+    await refreshMissingOptions();
+    await load(1);
+  };
+
+  /** Set an author override; null inherits global defaults and [] allows all. */
+  const setAuthorLanguagePreferences = async (authorId: number, languages: string[] | null) => {
+    await api.put(`/discovery/authors/${authorId}/language-preferences`, { languages });
+    await refreshMissingOptions();
+    await load(1);
+  };
+
+  /** Set a series override; null inherits its author's preference and [] allows all. */
+  const setSeriesLanguagePreferences = async (seriesId: number, languages: string[] | null) => {
+    await api.put(`/discovery/series/${seriesId}/language-preferences`, { languages });
+    await refreshMissingOptions();
+    await load(1);
+  };
 
   /** Hide / unhide / dismiss / delete a book, then reload the current page. */
   const onAction = async (act: BookAction, id: number, slug?: string) => {
@@ -120,5 +188,8 @@ export function useBooksList({
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup,
     hiddenCounts: hiddenCounts(reasonCounts),
     showShortFilter, hideShort, setHideShort,
+    authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
+    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,
+    setAuthorLanguagePreferences, setSeriesLanguagePreferences,
   };
 }

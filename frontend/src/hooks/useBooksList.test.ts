@@ -7,6 +7,7 @@ vi.mock("../api", () => ({
   api: {
     get: vi.fn(),
     post: vi.fn(),
+    put: vi.fn(),
     del: vi.fn(),
     isAbort: (e: unknown) => e instanceof DOMException && e.name === "AbortError",
   },
@@ -14,6 +15,7 @@ vi.mock("../api", () => ({
 }));
 const mockGet = vi.mocked(api.get);
 const mockPost = vi.mocked(api.post);
+const mockPut = vi.mocked(api.put);
 const mockDel = vi.mocked(api.del);
 
 const base: UseBooksListOptions = {
@@ -25,7 +27,7 @@ const lastGet = () => gets()[gets().length - 1];
 describe("useBooksList", () => {
   beforeEach(() => {
     sessionStorage.clear();
-    mockGet.mockReset(); mockPost.mockReset(); mockDel.mockReset();
+    mockGet.mockReset(); mockPost.mockReset(); mockPut.mockReset(); mockDel.mockReset();
     mockGet.mockResolvedValue({ books: [{ id: 1, title: "A" }], total: 130 });
   });
 
@@ -62,7 +64,7 @@ describe("useBooksList", () => {
   it("Hidden: the two tabs, a chip's reasons, and the counts per tab and chip (F19)", async () => {
     mockGet.mockImplementation(async (u: string) =>
       String(u).startsWith("/discovery/books/hidden/reasons")
-        ? { counts: { mine: 4, comic: 10, split: 2, sampler: 1, junk: 3, author_off: 7 } }
+        ? { counts: { mine: 4, comic: 10, split: 2, sampler: 1, junk: 3, author_off: 7, series_off: 0 } }
         : { books: [], total: 0 });
     const { result } = renderHook(() => useBooksList({
       ...base, apiPath: "/discovery/books/hidden", title: "Hidden Books", showOwnedFilter: true,
@@ -74,7 +76,7 @@ describe("useBooksList", () => {
     ]);
     expect(result.current.hiddenCounts).toEqual({
       mine: 4, filtered: 23,
-      byGroup: { comic: 10, box_set: 0, anthology: 0, not_english: 0, split: 3, not_a_book: 3, author_off: 7 },
+      byGroup: { comic: 10, box_set: 0, anthology: 0, not_english: 0, split: 3, not_a_book: 3, author_off: 7, series_off: 0 },
     });
     act(() => { result.current.setHiddenTab("filtered"); result.current.setReasonGroup("split"); });
     await waitFor(() => expect(lastGet()).toBe(
@@ -95,6 +97,53 @@ describe("useBooksList", () => {
     await waitFor(() => expect(up.result.current.ld).toBe(false));
     expect(up.result.current.showShortFilter).toBe(false);
     expect(lastGet()).toBe("/discovery/upcoming?search=&sort=title&per_page=60&page=1&content_type=all");
+  });
+
+  it("loads missing-book author/series choices and applies both filters in the active library", async () => {
+    mockGet.mockImplementation(async (u: string) => {
+      if (u.includes("list_missing=false")) {
+        return { authors: [{ id: 13, name: "Ignored Author", missing_count: 0, list_missing: 0 }] };
+      }
+      if (u.startsWith("/discovery/authors?")) {
+        return { authors: [{ id: 12, name: "Author One", missing_count: 7, list_missing: 1 }] };
+      }
+      if (u.startsWith("/discovery/series?")) {
+        return { series: [{ id: 34, name: "Series One", missing_count: 3, list_missing: 1 }] };
+      }
+      return { books: [{ id: 1, title: "A" }], total: 1 };
+    });
+
+    const { result } = renderHook(() => useBooksList({
+      ...base, showFormatTabs: false, showMissingFilters: true,
+    }));
+    await waitFor(() => expect(result.current.authorOptions).toHaveLength(2));
+    expect(result.current.seriesOptions).toHaveLength(1);
+    expect(gets()).toContain("/discovery/authors?has_missing=true&sort=missing&sort_dir=desc");
+    expect(gets()).toContain("/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc");
+    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000");
+    expect(lastGet()).toBe("/discovery/missing?search=&sort=title&per_page=60&page=1");
+
+    act(() => {
+      result.current.setAuthorFilter("12");
+      result.current.setSeriesFilter("34");
+    });
+    await waitFor(() => expect(lastGet()).toBe(
+      "/discovery/missing?search=&sort=title&author_id=12&series_id=34&per_page=60&page=1",
+    ));
+
+    mockPut.mockResolvedValue({ on: false, hidden: 3 });
+    await act(async () => {
+      await result.current.toggleAuthorListMissing(13, true);
+    });
+    expect(mockPut).toHaveBeenCalledWith("/discovery/authors/13/list-missing", { on: true });
+    await act(async () => {
+      await result.current.toggleSeriesListMissing(34, false);
+    });
+    expect(mockPut).toHaveBeenCalledWith("/discovery/series/34/list-missing", { on: false });
+    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000");
+    await waitFor(() => expect(lastGet()).toBe(
+      "/discovery/missing?search=&sort=title&author_id=12&series_id=34&per_page=60&page=1",
+    ));
   });
 
   it("keeps search / sort / filters per page title", async () => {

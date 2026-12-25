@@ -34,6 +34,7 @@ export const REASON_GROUPS: ReasonGroup[] = [
   { id: "split", label: "Split / sampler / listing", reasons: ["split", "sampler", "listing"] },
   { id: "not_a_book", label: "Not a book", reasons: ["not_a_book", "study_guide", "junk"] },
   { id: "author_off", label: "Author off", reasons: ["author_off"] },
+  { id: "series_off", label: "Series off", reasons: ["series_off"] },
 ];
 
 /** `/books/hidden/reasons`'s counts → per tab and per chip. */

@@ -836,6 +836,14 @@ function DesktopSettingsPage() {
           <SF label="Hide box sets and omnibuses" desc={'Box sets, omnibuses and "Books 1–3" collections are kept hidden (Hidden → Filtered).'}>
             <STog on={(s.hide_box_sets as boolean) ?? true} onToggle={() => upd("hide_box_sets", !(s.hide_box_sets ?? true))} label />
           </SF>
+          <SF label="Missing Books default languages" desc="Comma-separated ISO language codes (for example en,nl). Empty means all languages. Per-author and per-series settings override this default. Unknown book languages always remain visible.">
+            <input
+              value={Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : ""}
+              onChange={e => upd("missing_books_default_languages", e.target.value.split(",").map(v => v.trim().toLowerCase()).filter(Boolean))}
+              placeholder="en, nl"
+              style={{ ...nist, width: 180 }}
+            />
+          </SF>
           <SF label="Lookup Interval" desc="How often the scheduled author scan runs. 0 = manual only.">
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <input type="number" min={0} value={s.lookup_interval_days as number ?? 3} onChange={e => upd("lookup_interval_days", parseInt(e.target.value) || 3)} style={nist} />

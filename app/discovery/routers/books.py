@@ -22,12 +22,13 @@ from app.discovery.filtered_rows import HIDE_SET, SHOW_SET
 from app.discovery.database import get_db, HF, cleanup_empty_series, attach_contributors, load_contributors
 from app.discovery.cross_library import (
     run_across_libraries,
+    run_across_libraries_with_counts,
     sort_and_paginate,
     sort_key_for,
 )
 from app.discovery.source_urls import parse_url
 from app.discovery.routers.series import _recompute_series_author
-from app.config import ui_error
+from app.config import ui_error, load_settings
 
 logger = logging.getLogger("seshat.discovery")
 
@@ -68,6 +69,7 @@ LEFT JOIN (
 
 _BOOKS_SELECT = (
     "SELECT b.*, bpa.author_id AS author_id, a.name as author_name, s.name as series_name, "
+    "a.language_preferences AS author_language_preferences, s.language_preferences AS series_language_preferences, "
     "COALESCE(st.series_total, 0) as series_total, "
     "COALESCE(st.mainline_total, 0) as mainline_total "
     "FROM books b "
@@ -133,7 +135,8 @@ def _build_books_where(search, author_id, series_id, owned, book_type, mam_statu
 
 _BOOKS_SELECT_X = (
     "SELECT b.*, bpa.author_id AS author_id, a.name as author_name, a.sort_name as author_sort_name, "
-    "s.name as series_name, "
+    "s.name as series_name, a.language_preferences AS author_language_preferences, "
+    "s.language_preferences AS series_language_preferences, COALESCE(s.list_missing, 1) as series_list_missing, "
     "COALESCE(st.series_total, 0) as series_total, "
     "COALESCE(st.mainline_total, 0) as mainline_total "
     "FROM books b "
@@ -143,7 +146,7 @@ _BOOKS_SELECT_X = (
 )
 
 
-async def _query_books_for_lib(db, where_sql: str, where_params: list, sort: str, sort_dir: str):
+async def _query_books_for_lib(db, where_sql: str, where_params: list, sort: str, sort_dir: str, *, attach: bool = True):
     """Run a books query against one library's DB.
 
     Returns the full row set (no LIMIT) — aggregation sorting + pagination
@@ -166,7 +169,8 @@ async def _query_books_for_lib(db, where_sql: str, where_params: list, sort: str
     base = f"{_BOOKS_SELECT_X} WHERE {where_sql} ORDER BY {o}"
     rows = await (await db.execute(base, where_params)).fetchall()
     books = [dict(r) for r in rows]
-    await attach_contributors(db, books)  # v3.0.0 Phase 7 — multi-author byline
+    if attach:
+        await attach_contributors(db, books)  # v3.0.0 Phase 7 — multi-author byline
     return books
 
 
@@ -233,42 +237,216 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     """
     List missing (unowned, non-future) books.
 
-    When `content_type` is supplied, aggregates across libraries AND
-    applies the per-author format-preference filter: books whose
-    author has `tracking_mode="audiobook"` set don't surface as
-    missing when they'd be ebook entries, and vice versa. Global
-    default comes from `settings.audiobook_tracking_mode`.
-    """
-    base = await get_books(
-        search=search, author_id=author_id, series_id=series_id,
-        owned=False, book_type=book_type, mam_status=mam_status,
-        sort=sort, sort_dir=sort_dir, page=1,
-        # Pull a wide window then re-paginate after the tracking-mode
-        # filter — avoids a partial page caused by filter evictions.
-        per_page=5000,
-        include_hidden=include_hidden, hidden_only=False,
-        content_type=content_type, slug=None, hide_short=hide_short,
-    )
-    if not content_type:
-        # Active-library path: nothing to re-filter; hand `base` back
-        # after slicing down to the requested page.
-        off = (page - 1) * per_page
-        all_books = base.get("books", [])
-        total = base.get("total", len(all_books))
-        return {
-            "books": all_books[off:off + per_page], "total": total,
-            "page": page, "per_page": per_page,
-            "pages": max(1, (total + per_page - 1) // per_page),
-        }
+    The active-library path performs COUNT and LIMIT/OFFSET directly in
+    SQLite. Do not fetch a 5,000-row window and slice it in Python: large
+    Calibre libraries otherwise pay the cost of loading and enriching
+    thousands of rows for every page request.
 
-    # Cross-library path: apply per-author tracking-mode filter.
-    filtered = await _apply_tracking_mode_filter(
-        base.get("books", []), content_type,
+    Cross-library format views retain their existing merge/filter path;
+    their per-author tracking-mode preferences are applied before the
+    final page is sliced.
+    """
+    if not content_type:
+        db = await get_db()
+        try:
+            w, p = _build_books_where(
+                search, author_id, series_id, False, book_type, mam_status,
+                include_hidden, False, hide_short,
+            )
+            # Missing means unowned and not an unreleased/future title.
+            # Language precedence: series override > primary author override > global.
+            # Empty preference lists mean all languages; unknown book languages remain visible.
+            defaults = load_settings().get("missing_books_default_languages", [])
+            from app.discovery.language_preferences import normalize_preferences
+            try:
+                normalized_defaults = normalize_preferences(defaults)
+            except ValueError:
+                # Fail open: a malformed global preference must never hide
+                # every known-language book from Missing Books.
+                normalized_defaults = []
+            default_json = json.dumps(normalized_defaults or [])
+            pref = "CASE WHEN json_valid(COALESCE(s.language_preferences, a.language_preferences, ?)) THEN COALESCE(s.language_preferences, a.language_preferences, ?) ELSE '[]' END"
+            language_clause = (
+                "(normalize_language(b.language) IS NULL OR " + pref + " = '[]' OR "
+                "EXISTS (SELECT 1 FROM json_each(" + pref + ") AS allowed "
+                "WHERE normalize_language(allowed.value) = normalize_language(b.language)))"
+            )
+            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND COALESCE(s.list_missing, 1)=1 AND {language_clause}"
+            query_params = p + [default_json] * 4
+            cnt = (await (await db.execute(
+                f"SELECT COUNT(*) c FROM books b "
+                "JOIN book_authors bpa ON bpa.book_id=b.id AND bpa.position=0 "
+                "JOIN authors a ON a.id=bpa.author_id "
+                "LEFT JOIN series s ON b.series_id=s.id "
+                f"WHERE {w}", query_params,
+            )).fetchone())["c"]
+            d = "DESC" if sort_dir == "desc" else "ASC"
+            o = {
+                "title": f"b.title {d}",
+                "author": f"a.sort_name {d}, b.title ASC",
+                "series": f"COALESCE(s.name,'zzz') {d}, b.series_index ASC",
+                "date": f"b.pub_date {d}",
+                "added": f"b.first_seen_at {d}",
+            }.get(sort, f"b.title {d}")
+            off = (page - 1) * per_page
+            rows = await (await db.execute(
+                f"{_BOOKS_SELECT} WHERE {w} ORDER BY {o} LIMIT ? OFFSET ?",
+                query_params + [per_page, off],
+            )).fetchall()
+            books = [dict(r) for r in rows]
+            await attach_contributors(db, books)
+            return {
+                "books": books, "total": cnt, "page": page,
+                "per_page": per_page,
+                "pages": max(1, (cnt + per_page - 1) // per_page),
+            }
+        finally:
+            await db.close()
+
+    # Cross-library path. Apply every filter in SQLite and fetch only each
+    # library's top (offset + page size) rows. A row below that per-library
+    # cutoff cannot enter the requested global page, so this is exact rather
+    # than an approximate page window.
+    where_sql, where_params = _build_books_where(
+        search, author_id, series_id, False, book_type, mam_status,
+        include_hidden, False, hide_short,
     )
-    off = (page - 1) * per_page
-    total = len(filtered)
+    from functools import lru_cache
+    from app.discovery.language_preferences import (
+        language_is_allowed, normalize_preferences,
+    )
+    from app.works.normalize import normalize_author
+    from app.works.preferences import list_preferences, _global_default
+
+    default_languages = load_settings().get(
+        "missing_books_default_languages", [],
+    )
+    try:
+        normalized_defaults = normalize_preferences(default_languages)
+    except ValueError:
+        # Match the active-library path: invalid global preferences fail open.
+        normalized_defaults = []
+    allowed_defaults = normalized_defaults or []
+
+    @lru_cache(maxsize=1024)
+    def sql_language_allowed(
+        book_language, series_preferences, author_preferences,
+    ):
+        return int(language_is_allowed(
+            book_language, series_preferences, author_preferences,
+            allowed_defaults,
+        ))
+
+    preferences = await list_preferences()
+    tracking_json = json.dumps({
+        pref.normalized_name: pref.tracking_mode for pref in preferences
+    }, ensure_ascii=False)
+    global_tracking_mode = _global_default()
+
+    # Series override > author override > global default. The cached SQLite
+    # UDF mirrors language_is_allowed exactly, including fail-open handling
+    # for malformed preference JSON and visibility of unknown book languages.
+    language_clause = (
+        "missing_book_language_allowed("
+        "b.language, s.language_preferences, a.language_preferences) = 1"
+    )
+    # Tracking preferences live in the shared works database, not in each
+    # library DB. JSON1 lets each library apply the same normalized-name
+    # lookup without issuing one query per author.
+    tracking_clause = (
+        "COALESCE((SELECT tracking.value FROM json_each(?) AS tracking "
+        "WHERE tracking.key = normalize_author(a.name)), ?) "
+        "IN ('both', ?)"
+    )
+    where_sql = (
+        f"({where_sql}) AND b.owned=0 "
+        "AND COALESCE(b.is_unreleased, 0)=0 "
+        "AND COALESCE(s.list_missing, 1)=1 "
+        f"AND {language_clause} AND {tracking_clause}"
+    )
+    query_params = where_params + [tracking_json, global_tracking_mode]
+
+    direction = "DESC" if sort_dir == "desc" else "ASC"
+    order_expressions = {
+        "title": ["py_lower(COALESCE(b.title, ''))"],
+        "author": [
+            "py_lower(COALESCE(NULLIF(a.sort_name, ''), a.name, ''))",
+            "py_lower(COALESCE(b.title, ''))",
+        ],
+        "series": [
+            "CASE WHEN COALESCE(s.name, '') = '' THEN 1 ELSE 0 END",
+            "py_lower(COALESCE(s.name, ''))",
+            "COALESCE(b.series_index, 0.0)",
+            "py_lower(COALESCE(b.title, ''))",
+        ],
+        "date": ["COALESCE(b.pub_date, '')"],
+        "added": ["COALESCE(b.first_seen_at, 0.0)"],
+    }
+    order_by = ", ".join(
+        f"{expression} {direction}"
+        for expression in order_expressions.get(sort, order_expressions["title"])
+    ) + ", b.id ASC"
+    candidate_limit = (page - 1) * per_page + per_page
+
+    async def q(db, library):
+        # Keep SQLite ordering identical to the Python global sort, including
+        # Unicode lowercasing and the None/empty fallbacks in SORT_KEYS.
+        await db.create_function("normalize_author", 1, normalize_author)
+        await db.create_function(
+            "missing_book_language_allowed", 3, sql_language_allowed,
+        )
+        await db.create_function(
+            "py_lower", 1, lambda value: (value or "").lower(),
+        )
+        library_type = library.get("content_type") or "ebook"
+        params = query_params + [library_type]
+
+        # The window count gives an exact total without a second full
+        # predicate scan. SQLite still returns only the bounded top-K rows.
+        cross_select = _BOOKS_SELECT_X.replace(
+            "SELECT b.*,",
+            "SELECT COUNT(*) OVER() AS _missing_total, b.*,",
+            1,
+        )
+        limit = candidate_limit
+        rows = await (await db.execute(
+            f"{cross_select} WHERE {where_sql} "
+            f"ORDER BY {order_by} LIMIT ?",
+            params + [limit],
+        )).fetchall()
+        if not rows:
+            return [], 0
+        count = rows[0]["_missing_total"]
+        books = [dict(row) for row in rows]
+        for book in books:
+            book.pop("_missing_total", None)
+        return books, count
+
+    rows, total = await run_across_libraries_with_counts(content_type, q)
+    window, _ = sort_and_paginate(
+        rows,
+        sort_key=sort_key_for(sort),
+        reverse=(sort_dir == "desc"),
+        page=page,
+        per_page=per_page,
+    )
+
+    # Contributor/byline details are only needed for the returned page.
+    # Re-open each source library once and enrich that library's page rows.
+    page_by_library: dict[str, list[dict]] = {}
+    for book in window:
+        slug = book.get("library_slug")
+        if slug:
+            page_by_library.setdefault(slug, []).append(book)
+    for slug, page_books in page_by_library.items():
+        db = await get_db(slug)
+        try:
+            await attach_contributors(db, page_books)
+        finally:
+            await db.close()
+
     return {
-        "books": filtered[off:off + per_page], "total": total,
+        "books": window, "total": total,
         "page": page, "per_page": per_page,
         "pages": max(1, (total + per_page - 1) // per_page),
     }
@@ -462,7 +640,7 @@ async def get_hidden_reasons(content_type: str = Query(None)):
             await db.close()
     counts: dict[str, int] = {}
     for r in rows:
-        key = r["reason"] if r["reason"] in (_filters.FILTER_REASONS | {_filters.AUTHOR_OFF}) else "mine"
+        key = r["reason"] if r["reason"] in (_filters.FILTER_REASONS | {_filters.AUTHOR_OFF, _filters.SERIES_OFF}) else "mine"
         counts[key] = counts.get(key, 0) + int(r["n"])
     return {"counts": counts}
 
@@ -482,7 +660,7 @@ async def get_hidden(search: str = Query(None), sort: str = Query("title"), sort
     (one Hidden-page chip covers "split,sampler,listing").
     """
     c = ["b.hidden=1"]; p: list = []
-    seshat_reasons = sorted(_filters.FILTER_REASONS | {_filters.AUTHOR_OFF})
+    seshat_reasons = sorted(_filters.FILTER_REASONS | {_filters.AUTHOR_OFF, _filters.SERIES_OFF})
     if filtered is True:
         c.append(f"b.hidden_reason IN ({','.join('?' * len(seshat_reasons))})")
         p.extend(seshat_reasons)

@@ -218,6 +218,42 @@ class TestRunAcrossLibraries:
         assert rows[0]["library_slug"] == "abs"
 
 
+class TestRunAcrossLibrariesWithCounts:
+    async def test_passes_library_metadata_and_sums_exact_counts(self, fake_libs):
+        seen = []
+
+        async def query(db, library):
+            seen.append((db.slug, library["content_type"]))
+            return [{"id": 1, "title": f"book-{db.slug}"}], 17
+
+        rows, total = await cx.run_across_libraries_with_counts("all", query)
+
+        assert seen == [("cal", "ebook"), ("abs", "audiobook")]
+        assert total == 34
+        by_slug = {row["library_slug"]: row for row in rows}
+        assert by_slug["cal"]["library_name"] == "Calibre"
+        assert by_slug["cal"]["content_type"] == "ebook"
+        assert by_slug["abs"]["library_name"] == "ABS"
+        assert by_slug["abs"]["content_type"] == "audiobook"
+
+    async def test_query_failure_skips_rows_and_count(self, fake_libs, caplog):
+        async def query(db, library):
+            if db.slug == "cal":
+                raise RuntimeError("simulated query failure")
+            return [{"id": 99, "title": "abs book"}], 23
+
+        with caplog.at_level("WARNING", logger="seshat.discovery.cross_library"):
+            rows, total = await cx.run_across_libraries_with_counts("all", query)
+
+        assert total == 23
+        assert len(rows) == 1
+        assert rows[0]["library_slug"] == "abs"
+        assert any(
+            "cross-library query failed" in rec.message
+            for rec in caplog.records
+        )
+
+
 # ─── sort_and_paginate ────────────────────────────────────────
 
 class TestSortAndPaginate:

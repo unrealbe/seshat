@@ -52,6 +52,7 @@ interface BooksPageProps {
   // books (Mark's UAT canary: 19 owned books bulk-hidden by mistake,
   // no way to surface them without scrolling past discovered misses).
   showOwnedFilter?: boolean;
+  showMissingFilters?: boolean;
 }
 
 // Bulk-action response shapes. All of them may carry an `error` string
@@ -96,6 +97,7 @@ function DesktopBooksPage({
   exportFilter,
   showFormatTabs = true,
   showOwnedFilter = false,
+  showMissingFilters = false,
 }: BooksPageProps) {
   const t = useTheme();
   const [vm, setVm] = usePersist<ViewMode>(`bp_${title}_vm`, "grid");
@@ -112,12 +114,17 @@ function DesktopBooksPage({
     q, setQ, sort, setSort, fmt, setFmt, mamFilter, setMamFilter, ownedFilter, setOwnedFilter,
     hiddenTabs, hiddenTab, setHiddenTab, reasonGroup, setReasonGroup, hiddenCounts,
     showShortFilter, hideShort, setHideShort,
+    authorFilter, setAuthorFilter, seriesFilter, setSeriesFilter,
+    authorOptions, seriesOptions, toggleAuthorListMissing, toggleSeriesListMissing,
+    setAuthorLanguagePreferences, setSeriesLanguagePreferences,
   } = useBooksList({
-    title, apiPath, extraParams, showFormatTabs, showOwnedFilter, sortDir,
+    title, apiPath, extraParams, showFormatTabs, showOwnedFilter, showMissingFilters, sortDir,
     sortOverride: grp === "author" ? "author" : grp === "series" ? "series" : undefined,
     perPage: isGrouped ? 5000 : 60,
   });
   const { sb, sbClosing, closeSb, openSb, toggleSb } = useBookSidebar();
+  const selectedMissingSeries = seriesOptions.find((s) => String(s.id) === seriesFilter);
+  const selectedMissingAuthor = authorOptions.find((a) => String(a.id) === authorFilter);
   const [allCollapsed, setAllCollapsed] = useState(false);
   const [showExp, setShowExp] = useState(false);
   const mamOn = useMamEnabled();
@@ -594,6 +601,134 @@ function DesktopBooksPage({
                 setPg(1);
               }}
             />
+            {showMissingFilters ? (
+              <>
+                <select
+                  aria-label="Filter missing books by author"
+                  value={authorFilter}
+                  onChange={(e) => {
+                    setAuthorFilter(e.target.value);
+                    setPg(1);
+                  }}
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: `1px solid ${t.border}`,
+                    background: t.inp,
+                    color: t.text2,
+                    fontSize: 12,
+                    maxWidth: 220,
+                  }}
+                >
+                  <option value="">All authors</option>
+                  {authorOptions.map((a) => (
+                    <option key={a.id} value={String(a.id)}>
+                      {a.name} {a.list_missing ? `(${a.missing_count})` : "(ignored)"}
+                    </option>
+                  ))}
+                </select>
+                {selectedMissingAuthor ? (
+                <>
+                  <Btn
+                    size="sm"
+                    variant={selectedMissingAuthor.list_missing ? "default" : "accent"}
+                    onClick={async () => {
+                      const nextOn = !selectedMissingAuthor.list_missing;
+                      if (!nextOn && !confirm(
+                        `Stop listing missing books for "${selectedMissingAuthor.name}"? Existing missing books will move to Hidden and can be restored here.`,
+                      )) return;
+                      try {
+                        await toggleAuthorListMissing(selectedMissingAuthor.id, nextOn);
+                        setPg(1);
+                        toast.success(nextOn ? "Author restored to Missing Books" : "Author hidden from Missing Books");
+                      } catch (e) {
+                        toast.error((e as Error).message || "Could not update author");
+                      }
+                    }}
+                    title={selectedMissingAuthor.list_missing ? "Ignore this author" : "Restore this author"}
+                  >
+                    {selectedMissingAuthor.list_missing ? "Ignore author" : "Restore author"}
+
+                  </Btn>
+                  <Btn size="sm" variant="default" onClick={async () => {
+                        const raw = window.prompt("Allowed languages (ISO codes, comma-separated). Enter 'inherit' to use the global default; leave blank to allow all.", selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(",") : "inherit");
+                        if (raw === null) return;
+                        const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
+                        try {
+                          await setAuthorLanguagePreferences(selectedMissingAuthor.id, languages);
+                          toast.success("Author language preference saved");
+                        } catch (e) {
+                          toast.error((e as Error).message || "Could not save language preference");
+                        }
+                      }}>
+                    Languages: {selectedMissingAuthor.language_preferences ? JSON.parse(selectedMissingAuthor.language_preferences).join(", ") || "All" : "Inherit"}
+                  </Btn>
+                                </>
+              ) : null}
+                <select
+                  aria-label="Filter missing books by series"
+                  value={seriesFilter}
+                  onChange={(e) => {
+                    setSeriesFilter(e.target.value);
+                    setPg(1);
+                  }}
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: `1px solid ${t.border}`,
+                    background: t.inp,
+                    color: t.text2,
+                    fontSize: 12,
+                    maxWidth: 220,
+                  }}
+                >
+                  <option value="">All series</option>
+                  {seriesOptions.map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      {s.name} {s.list_missing ? `(${s.missing_count})` : "(ignored)"}
+                    </option>
+                  ))}
+                </select>
+                {selectedMissingSeries ? (
+                <>
+                  <Btn
+                    size="sm"
+                    variant={selectedMissingSeries.list_missing ? "default" : "accent"}
+                    onClick={async () => {
+                      const nextOn = !selectedMissingSeries.list_missing;
+                      if (!nextOn && !confirm(
+                        `Stop listing missing books in "${selectedMissingSeries.name}"? Existing missing books will move to Hidden and can be restored here.`,
+                      )) return;
+                      try {
+                        await toggleSeriesListMissing(selectedMissingSeries.id, nextOn);
+                        setPg(1);
+                        toast.success(nextOn ? "Series restored to Missing Books" : "Series hidden from Missing Books");
+                      } catch (e) {
+                        toast.error((e as Error).message || "Could not update series");
+                      }
+                    }}
+                    title={selectedMissingSeries.list_missing ? "Ignore this entire series" : "Restore this series"}
+                  >
+                    {selectedMissingSeries.list_missing ? "Ignore series" : "Restore series"}
+
+                  </Btn>
+                  <Btn size="sm" variant="default" onClick={async () => {
+                        const raw = window.prompt("Allowed languages (ISO codes, comma-separated). Enter 'inherit' to use the author's preference; leave blank to allow all.", selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(",") : "inherit");
+                        if (raw === null) return;
+                        const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
+                        try {
+                          await setSeriesLanguagePreferences(selectedMissingSeries.id, languages);
+                          toast.success("Series language preference saved");
+                        } catch (e) {
+                          toast.error((e as Error).message || "Could not save language preference");
+                        }
+                      }}>
+                    Languages: {selectedMissingSeries.language_preferences ? JSON.parse(selectedMissingSeries.language_preferences).join(", ") || "All" : "Inherit"}
+                  </Btn>
+                                </>
+              ) : null}
+              </>
+            ) : null}
             {!isGrouped && (
               <>
                 <select

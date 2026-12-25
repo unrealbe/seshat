@@ -28,38 +28,70 @@ _log = logging.getLogger("seshat.discovery.cover_phash")
 
 async def backfill_cover_phashes_from_paths(
     db: aiosqlite.Connection,
+    *,
+    batch_size: int = 100,
 ) -> tuple[int, int]:
-    """One-shot backfill of `books.cover_phash` from local `cover_path`.
+    """Backfill missing `books.cover_phash` values from local cover files.
 
-    Walks every owned book whose `cover_phash IS NULL` AND `cover_path
-    IS NOT NULL`, hashes the file, persists the hash. Idempotent —
-    re-runs touch zero rows once everything's filled. Files that fail
-    to hash get `cover_phash` left NULL so a later attempt can retry.
+    Uses keyset pagination and hashes each batch *before* opening a write
+    transaction. Successful hashes are then persisted and committed as one
+    small batch. This keeps SQLite's single-writer lock out of image I/O
+    and bounds the amount of uncommitted work.
 
-    Returns `(rows_updated, rows_skipped)`. The skip count includes
-    rows whose file was missing or failed to decode.
+    Failed/missing files remain NULL so a later run can retry them. The
+    monotonically increasing id cursor means those rows are counted once
+    per run without preventing later rows from being processed.
+
+    Returns `(rows_updated, rows_skipped)`. The skip count includes rows
+    whose file was missing or failed to decode.
     """
-    rows = await (await db.execute(
-        "SELECT id, cover_path FROM books "
-        "WHERE cover_phash IS NULL AND cover_path IS NOT NULL"
-    )).fetchall()
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1")
+
     updated = 0
     skipped = 0
-    for r in rows:
-        h = hash_image_file(r["cover_path"])
-        if not h:
-            skipped += 1
-            continue
-        await db.execute(
-            "UPDATE books SET cover_phash = ? WHERE id = ?",
-            (h, r["id"]),
-        )
-        updated += 1
+    last_id = 0
+    batches = 0
+
+    while True:
+        rows = await (await db.execute(
+            "SELECT id, cover_path FROM books "
+            "WHERE cover_phash IS NULL AND cover_path IS NOT NULL AND id > ? "
+            "ORDER BY id LIMIT ?",
+            (last_id, batch_size),
+        )).fetchall()
+        if not rows:
+            break
+
+        # Do all potentially slow file reads / image decoding before the
+        # first UPDATE in this batch. No SQLite write lock is held here.
+        updates = []
+        for row in rows:
+            image_hash = hash_image_file(row["cover_path"])
+            if image_hash:
+                # Carry the path observed during hashing into the UPDATE.
+                # If Calibre replaces the cover while this batch is being
+                # decoded, the stale hash must not be written to the new row.
+                updates.append((image_hash, row["id"], row["cover_path"]))
+            else:
+                skipped += 1
+
+        if updates:
+            cursor = await db.executemany(
+                "UPDATE books SET cover_phash = ? "
+                "WHERE id = ? AND cover_path = ? AND cover_phash IS NULL",
+                updates,
+            )
+            await db.commit()
+            updated += max(0, cursor.rowcount)
+            batches += 1
+
+        last_id = rows[-1]["id"]
+
     if updated or skipped:
-        await db.commit()
         _log.info(
-            "cover_phash backfill: %d updated, %d skipped (missing/unreadable)",
-            updated, skipped,
+            "cover_phash backfill: %d updated, %d skipped (missing/unreadable), %d write batches",
+            updated, skipped, batches,
         )
     return (updated, skipped)
 
@@ -111,7 +143,7 @@ async def ensure_cover_phash(
 async def _fetch_and_hash_url(
     url: str, *, token: Optional[str] = None,
 ) -> Optional[str]:
-    """Fetch a URL's bytes (auth-aware for MAM CDN) and pHash them."""
+    """Fetch a URL's bytes (auth-aware for MAM CDN)."""
     if not url:
         return None
     try:
