@@ -249,7 +249,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     if not content_type:
         # Keep the library identity tied to the database selected for this
         # request, even if another tab changes the active library meanwhile.
-        library_slug = get_active_library()
+        library_slug = get_active_library() or "default"
         db = await get_db(library_slug)
         try:
             w, p = _build_books_where(
