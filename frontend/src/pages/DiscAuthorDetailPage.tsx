@@ -39,6 +39,7 @@ import { useMamEnabled } from "../hooks/useMamEnabled";
 import { useMobileCodepath } from "../components/mobile";
 import MobileAuthorDetailPage from "./MobileAuthorDetailPage";
 import { ListMissingSwitch } from "../components/ListMissingSwitch";
+import { ListSeriesMissingSwitch } from "../components/ListSeriesMissingSwitch";
 import type {
   Book,
   BookAction,
@@ -94,6 +95,7 @@ interface ISProps extends SectionSharedProps {
   // `${librarySlug}:${series.id}` to disambiguate cross-library
   // namespaces.
   onBooksLoaded?: (key: string, books: Book[]) => void;
+  onListMissingChanged?: () => void;
   // v3.0.0 Phase 7 — nav for the guest "N of M" pill + clickable byline names.
   onNav: NavFn;
 }
@@ -116,6 +118,7 @@ function IS({
   onSelectMany,
   onDeselectMany,
   onBooksLoaded,
+  onListMissingChanged,
   onNav,
 }: ISProps) {
   const t = useTheme();
@@ -278,7 +281,20 @@ function IS({
       title={header}
       count={countStr}
       defaultOpen={!collapsed}
-      right={quickPick}
+      right={
+        series.list_missing !== undefined ? (
+          <>
+            {quickPick}
+            <ListSeriesMissingSwitch
+              seriesId={series.id}
+              slug={librarySlug}
+              seriesName={series.name}
+              initialOn={series.list_missing}
+              onChanged={onListMissingChanged}
+            />
+          </>
+        ) : quickPick
+      }
     >
       {ld ? (
         <Load />
@@ -1411,8 +1427,10 @@ function DesktopAuthorDetailPage({
         onBooksLoaded={onBooksLoaded}
         onNav={onNav}
         onListMissingChanged={() => {
-          loadA();
-          setRk((k) => k + 1);
+          // The switch keeps the acknowledged PUT value locally. Reload
+          // author metadata, but do not remount it: if this GET fails the
+          // checkbox must not revert to the stale list_missing snapshot.
+          void loadA();
         }}
       />
 
@@ -1762,6 +1780,7 @@ function PerLibraryBlocks({
                 onSelectMany={onSelectMany}
                 onDeselectMany={onDeselectMany}
                 onBooksLoaded={onBooksLoaded}
+                onListMissingChanged={onListMissingChanged}
                 onNav={onNav}
               />
             ))}

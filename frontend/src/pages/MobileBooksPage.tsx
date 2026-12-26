@@ -11,6 +11,7 @@
 // shared via a hook. Kept additive while we iterate; eligible for
 // a useBooksPageData() extraction in a follow-up.
 import { useState } from "react";
+import type { NavFn } from "../types";
 import { api } from "../api";
 import { useTheme } from "../theme";
 import { useBookSidebar } from "../hooks/useBookSidebar";
@@ -39,6 +40,7 @@ export interface MobileBooksPageProps {
   showFormatTabs?: boolean;
   showOwnedFilter?: boolean;
   showMissingFilters?: boolean;
+  onNav?: NavFn;
 }
 
 const SORT_OPTIONS: { value: string; label: string }[] = [
@@ -65,6 +67,7 @@ export default function MobileBooksPage({
   showFormatTabs = true,
   showOwnedFilter = false,
   showMissingFilters = false,
+  onNav,
 }: MobileBooksPageProps) {
   const t = useTheme();
   const {
@@ -234,6 +237,47 @@ export default function MobileBooksPage({
           </select>
           {selectedMissingAuthor ? (
                 <>
+            {onNav ? (
+              <a
+                href={`?page=disc-author-detail&arg=${encodeURIComponent(
+                  selectedMissingAuthor.library_slug
+                    ? `${selectedMissingAuthor.library_slug}:${selectedMissingAuthor.id}`
+                    : String(selectedMissingAuthor.id),
+                )}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  ) return;
+                  event.preventDefault();
+                  onNav(
+                    "disc-author-detail",
+                    selectedMissingAuthor.library_slug
+                      ? `${selectedMissingAuthor.library_slug}:${selectedMissingAuthor.id}`
+                      : selectedMissingAuthor.id,
+                  );
+                }}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  border: `1px solid ${t.border}`,
+                  background: t.bg2,
+                  color: t.accent,
+                  fontSize: 14,
+                  fontWeight: 600,
+                  textAlign: "center",
+                  textDecoration: "none",
+                }}
+              >
+                Open author detail · owned and missing books
+              </a>
+            ) : null}
             <button
               onClick={async () => {
                 const nextOn = !selectedMissingAuthor.list_missing;

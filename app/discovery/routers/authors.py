@@ -253,7 +253,14 @@ async def get_authors(search: str = Query(None), sort: str = Query("name"), sort
         sql, p = _build_authors_sql(
             search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing,
         )
-        return {"authors": [dict(r) for r in await (await db.execute(sql, p)).fetchall()]}
+        library_slug = get_active_library()
+        rows = await (await db.execute(sql, p)).fetchall()
+        return {
+            "authors": [
+                {**dict(row), "library_slug": library_slug}
+                for row in rows
+            ]
+        }
     finally:
         await db.close()
 
@@ -324,7 +331,7 @@ async def _author_detail_for_slug(slug: str, aid: int) -> Optional[dict]:
                            JOIN book_authors ba2 ON ba2.book_id=b2.id
                            WHERE ba2.author_id=? AND b2.series_id IS NOT NULL)
             GROUP BY s.id
-            HAVING author_visible_count > 0
+            HAVING author_visible_count > 0 OR s.list_missing = 0
             ORDER BY s.name""",
             (aid, aid)
         )).fetchall()
@@ -656,7 +663,7 @@ def _stats_for_author_block(block: dict[str, Any]) -> dict[str, Any]:
     sa_total = len(sa)
     ser_owned = sum(int(s.get("owned_count") or 0) for s in ser)
     ser_total = sum(
-        int(s.get("author_book_count") or s.get("book_count") or 0)
+        int(s.get("author_book_count") if s.get("author_book_count") is not None else (s.get("book_count") or 0))
         for s in ser
     )
     return {

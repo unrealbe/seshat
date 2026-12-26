@@ -58,24 +58,24 @@ export function useBooksList({
   const [reasonCounts, setReasonCounts] = useState<Record<string, number>>({});
   const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
   const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
-  const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
+  const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }[]>([]);
   const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
 
   // Load filter choices independently of the paginated book list.
   // Include ignored series so the user can restore them from this page.
   const refreshMissingOptions = useCallback(async () => {
     const [authors, ignoredAuthors, series] = await Promise.all([
-      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?has_missing=true&sort=missing&sort_dir=desc",
       ),
-      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc",
       ),
       api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
         "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
       ),
     ]);
-    const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }>();
+    const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }>();
     for (const author of [...(authors.authors ?? []), ...(ignoredAuthors.authors ?? [])]) {
       mergedAuthors.set(author.id, author);
     }

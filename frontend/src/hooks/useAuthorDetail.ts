@@ -6,7 +6,7 @@
 // changes. This hook is that single copy; both shells keep their own
 // JSX (wave 5b, issue 22; redone from archive `6ed6de6` after S2a made
 // the two copies agree on failures).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { loadAuthorDetailViaPerson, type AuthorDetail } from "../lib/authorDetail";
 
@@ -47,9 +47,19 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   const [a, setA] = useState<AuthorDetail | null>(null);
   const [ld, setLd] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const activeKeyRef = useRef(`${authorIdNum}:${authorSlug ?? ""}`);
+  const requestIdRef = useRef(0);
+  // Update during render so a response from the previous route cannot
+  // win in the interval before the next effect starts.
+  activeKeyRef.current = `${authorIdNum}:${authorSlug ?? ""}`;
 
   const loadA = useCallback(
     (signal?: AbortSignal) => {
+      const requestKey = `${authorIdNum}:${authorSlug ?? ""}`;
+      // A late callback from an unmounted/previous author must not
+      // supersede the active author's in-flight request.
+      if (activeKeyRef.current !== requestKey) return Promise.resolve();
+      const requestId = ++requestIdRef.current;
       setLd(true);
       // v2.20.0 — `loadAuthorDetailViaPerson` resolves the author's
       // canonical person_id and fetches /discovery/persons/{person_id}
@@ -58,12 +68,14 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
       // /authors/{aid} response when the row isn't yet linked.
       return loadAuthorDetailViaPerson(authorIdNum, authorSlug, signal)
         .then((d) => {
+          if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return;
           setA(d);
           setLoadErr(null);
           setLd(false);
         })
         .catch((e) => {
           if (api.isAbort(e)) return;
+          if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return;
           console.error(e);
           setLoadErr((e as Error).message || String(e));
           setLd(false);

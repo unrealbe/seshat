@@ -250,6 +250,7 @@ export interface Series {
   author_omnibus_count?: number;
   owned_count?: number;
   missing_count?: number;
+  list_missing?: 0 | 1;
   multi_author?: 0 | 1;
   // v3.0.0 Phase 6/7 — series author-mode taxonomy (ADR-0010) + the
   // per-author ownership flag the author-detail endpoint computes on read
