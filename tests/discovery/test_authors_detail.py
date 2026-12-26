@@ -93,6 +93,24 @@ async def test_series_with_all_books_hidden_is_omitted(client):
     assert r.json()["series"] == []
 
 
+def test_stats_for_author_block_preserves_zero_author_series_count():
+    from app.discovery.routers.authors import _stats_for_author_block
+
+    stats = _stats_for_author_block({
+        "standalone_books": [],
+        "series": [{
+            "name": "Shared Series",
+            "author_book_count": 0,
+            "book_count": 1,
+            "owned_count": 0,
+        }],
+    })
+
+    assert stats["owned"] == 0
+    assert stats["total"] == 0
+    assert stats["series_names"] == {"Shared Series"}
+
+
 async def test_series_hidden_by_its_missing_switch_remains_available_to_restore(client):
     """A series hidden by list_missing=0 must remain on author detail.
 
