@@ -96,6 +96,7 @@ interface ISProps extends SectionSharedProps {
   // namespaces.
   onBooksLoaded?: (key: string, books: Book[]) => void;
   onListMissingChanged?: () => void;
+  booksRevision?: number;
   // v3.0.0 Phase 7 — nav for the guest "N of M" pill + clickable byline names.
   onNav: NavFn;
 }
@@ -119,6 +120,7 @@ function IS({
   onDeselectMany,
   onBooksLoaded,
   onListMissingChanged,
+  booksRevision = 0,
   onNav,
 }: ISProps) {
   const t = useTheme();
@@ -143,8 +145,8 @@ function IS({
   const showByline = !isOwner || isCoauthored;
   const onAuthorClick = (aid: number) => onNav("disc-author-detail", aid);
 
-  const load = () => {
-    if (bks) return;
+  const load = (force = false) => {
+    if (bks && !force) return;
     setLd(true);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     // Owner sees the whole series; an incidental guest sees only their
@@ -171,6 +173,11 @@ function IS({
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (booksRevision > 0) load(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booksRevision]);
 
   // Series-detail nav (carry the library slug so it resolves the right
   // per-library series).
@@ -498,6 +505,7 @@ function DesktopAuthorDetailPage({
   const [clearing, setClearing] = useState(false);
   const [vm, setVm] = usePersist<ViewMode>("adp_vm", "grid");
   const [rk, setRk] = useState(0);
+  const [booksRevision, setBooksRevision] = useState(0);
   const { sb, sbClosing, closeSb, toggleSb } = useBookSidebar();
   const [allCol, setAllCol] = useState(false);
   const mamOn = useMamEnabled();
@@ -1426,13 +1434,11 @@ function DesktopAuthorDetailPage({
         onDeselectMany={deselectMany}
         onBooksLoaded={onBooksLoaded}
         onNav={onNav}
+        booksRevision={booksRevision}
         onListMissingChanged={() => {
-          // The switch keeps the acknowledged PUT value locally. Reload
-          // author metadata, but do not remount it: if this GET fails the
-          // checkbox must not revert to the stale list_missing snapshot.
-          // Keep the detail subtree mounted while refreshing after a
-          // successful PUT, so the switch's acknowledged value survives
-          // even if the follow-up GET fails.
+          // Preserve the mounted switch's acknowledged PUT state while
+          // independently refreshing book membership and selectable IDs.
+          setBooksRevision((value) => value + 1);
           void loadA(undefined, true);
         }}
       />
@@ -1547,6 +1553,7 @@ function PerLibraryBlocks({
   onBooksLoaded,
   onNav,
   onListMissingChanged,
+  booksRevision,
 }: {
   a: AuthorDetail;
   fmtTab: string;
@@ -1565,6 +1572,7 @@ function PerLibraryBlocks({
   onBooksLoaded: (key: string, books: Book[]) => void;
   onNav: NavFn;
   onListMissingChanged: () => void;
+  booksRevision: number;
 }) {
   const crossLib = a.cross_library || {};
   const crossSlugs = Object.keys(crossLib);
@@ -1784,6 +1792,7 @@ function PerLibraryBlocks({
                 onDeselectMany={onDeselectMany}
                 onBooksLoaded={onBooksLoaded}
                 onListMissingChanged={onListMissingChanged}
+                booksRevision={booksRevision}
                 onNav={onNav}
               />
             ))}
