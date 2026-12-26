@@ -188,9 +188,9 @@ function MobileSeriesSection({
       }
       defaultOpen={false}
       right={
-        <>
-          {quickPick}
-          {series.list_missing !== undefined ? (
+        series.list_missing !== undefined ? (
+          <>
+            {quickPick}
             <ListSeriesMissingSwitch
               seriesId={series.id}
               slug={librarySlug}
@@ -198,8 +198,8 @@ function MobileSeriesSection({
               initialOn={series.list_missing}
               onChanged={onListMissingChanged}
             />
-          ) : null}
-        </>
+          </>
+        ) : quickPick
       }
     >
       {/* v3.0.0 Phase 8 — guest entry point to the full series detail. */}
