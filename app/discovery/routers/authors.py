@@ -656,7 +656,7 @@ def _stats_for_author_block(block: dict[str, Any]) -> dict[str, Any]:
     sa_total = len(sa)
     ser_owned = sum(int(s.get("owned_count") or 0) for s in ser)
     ser_total = sum(
-        int(s.get("author_book_count") or s.get("book_count") or 0)
+        int(s.get("author_book_count") if s.get("author_book_count") is not None else (s.get("book_count") or 0))
         for s in ser
     )
     return {
