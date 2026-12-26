@@ -125,14 +125,41 @@ describe("useAuthorDetail", () => {
     const { result } = renderHook(() => useAuthorDetail(11));
     await waitFor(() => expect(result.current.ld).toBe(false));
 
-    mockLoad.mockRejectedValueOnce(new Error("refresh unavailable"));
-    await act(async () => {
-      await result.current.loadA(undefined, true);
+    let rejectRefresh!: (error: Error) => void;
+    mockLoad.mockReturnValueOnce(
+      new Promise<AuthorDetail>((_resolve, reject) => {
+        rejectRefresh = reject;
+      }),
+    );
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.loadA(undefined, true);
     });
-
+    expect(result.current.ld).toBe(false);
+    expect(result.current.a?.name).toBe("Ada Quill");
+    await act(async () => {
+      rejectRefresh(new Error("refresh unavailable"));
+      await pending;
+    });
     expect(result.current.ld).toBe(false);
     expect(result.current.a?.name).toBe("Ada Quill");
     expect(result.current.loadErr).toBe("refresh unavailable");
+  });
+
+  it("does not expose a previous author's load error on the next route", async () => {
+    mockLoad
+      .mockRejectedValueOnce(new Error("author A unavailable"))
+      .mockResolvedValueOnce(author("Bram Okafor"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, rerender } = renderHook(
+      ({ id }) => useAuthorDetail(id),
+      { initialProps: { id: "11" } },
+    );
+    await waitFor(() => expect(result.current.loadErr).toBe("author A unavailable"));
+    rerender({ id: "12" });
+    expect(result.current.loadErr).toBeNull();
+    await waitFor(() => expect(result.current.a?.name).toBe("Bram Okafor"));
+    expect(result.current.loadErr).toBeNull();
   });
 
   it("aborts the in-flight load on unmount", async () => {
