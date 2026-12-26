@@ -83,13 +83,13 @@ function MobileSeriesSection({
   const [bks, setBks] = useState<Book[] | null>(null);
   const [ld, setLd] = useState(false);
   const requestIdRef = useRef(0);
-  const previousOwnerRef = useRef(isOwner);
   const lkey = `${librarySlug || "active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner sees the full series; an incidental
   // guest sees only their own entries (own-entries fetch) + an "N of M"
   // subtitle. `is_owner` undefined → owner (pre-Phase-7 behavior).
   const isOwner = series.is_owner ?? true;
+  const previousOwnerRef = useRef(isOwner);
   const isCoauthored =
     series.author_mode === "multi_author" || !!series.multi_author;
   const showByline = !isOwner || isCoauthored;
