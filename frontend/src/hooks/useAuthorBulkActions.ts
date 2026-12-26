@@ -39,7 +39,7 @@ export function useAuthorBulkActions({
   sel: Set<number>;
   clearSel: () => void;
   setSelMode: (on: boolean) => void;
-  loadA: () => Promise<void> | void;
+  loadA: () => Promise<unknown> | void;
   /** After the page reloads (desktop bumps its series refresh key). */
   onDone?: () => void;
 }) {
