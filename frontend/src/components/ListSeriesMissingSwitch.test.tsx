@@ -87,6 +87,37 @@ describe("ListSeriesMissingSwitch", () => {
     expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
   });
 
+  it("reconciles an acknowledged value after a later successful detail refresh", async () => {
+    mockPut.mockResolvedValue({ on: false, hidden: 2 });
+    const { rerender } = render(
+      <ListSeriesMissingSwitch
+        seriesId={42}
+        slug="calibre-library"
+        seriesName="Discworld"
+        initialOn={1}
+        refreshRevision={0}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /List missing/i }));
+    await waitFor(() => {
+      expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
+    });
+
+    // A successful detail refresh can reveal a newer value written elsewhere,
+    // even when the numeric initialOn prop itself has not changed.
+    rerender(
+      <ListSeriesMissingSwitch
+        seriesId={42}
+        slug="calibre-library"
+        seriesName="Discworld"
+        initialOn={1}
+        refreshRevision={1}
+      />,
+    );
+    expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(true);
+  });
+
   it("does not issue a fallback request when the series state is absent", () => {
     render(
       <ListSeriesMissingSwitch
