@@ -4,7 +4,7 @@
 // bio + pen-names in collapsed sections, cross-library tabs when
 // the author exists in multiple libraries, then per-series sections
 // (books load on first expand) and a standalone-books section.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, slugQuery } from "../api";
 import { useTheme } from "../theme";
 import { fmtNum } from "../lib/format";
@@ -82,6 +82,8 @@ function MobileSeriesSection({
   const t = useTheme();
   const [bks, setBks] = useState<Book[] | null>(null);
   const [ld, setLd] = useState(false);
+  const requestIdRef = useRef(0);
+  const previousOwnerRef = useRef(isOwner);
   const lkey = `${librarySlug || "active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner sees the full series; an incidental
@@ -94,6 +96,7 @@ function MobileSeriesSection({
 
   const load = useCallback((force = false) => {
     if (bks && !force) return;
+    const requestId = ++requestIdRef.current;
     setLd(true);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     const url = isOwner
@@ -103,16 +106,15 @@ function MobileSeriesSection({
     api
       .get<{ books?: Book[] }>(url)
       .then((d) => {
+        if (requestIdRef.current !== requestId) return;
         const books = d.books || [];
-        const previousIds = new Set((bks || []).map((book) => book.id));
-        const nextIds = new Set(books.map((book) => book.id));
-        const removedIds = [...previousIds].filter((id) => !nextIds.has(id));
-        if (removedIds.length > 0) onDeselectMany?.(removedIds);
         setBks(books);
         setLd(false);
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
-      .catch(() => setLd(false));
+      .catch(() => {
+        if (requestIdRef.current === requestId) setLd(false);
+      });
   }, [series.id, librarySlug, bks, lkey, onBooksLoaded, onDeselectMany, isOwner, authorId]);
 
   // Triggered by MobileSection's open state — we use the lazy
@@ -120,13 +122,18 @@ function MobileSeriesSection({
   // fires once when bks is null.
   useEffect(() => {
     if (bks === null && !ld) load();
+    return () => { requestIdRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (booksRevision > 0) load(true);
+    if (booksRevision > 0 || previousOwnerRef.current !== isOwner) {
+      previousOwnerRef.current = isOwner;
+      load(true);
+    }
+    return () => { requestIdRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booksRevision]);
+  }, [booksRevision, isOwner]);
 
   const owned = series.owned_count ?? 0;
   const missing = series.missing_count ?? 0;
@@ -196,6 +203,7 @@ function MobileSeriesSection({
               slug={librarySlug}
               seriesName={series.name}
               initialOn={series.list_missing}
+              refreshRevision={booksRevision}
               onChanged={onListMissingChanged}
             />
           </>
@@ -264,12 +272,13 @@ export default function MobileAuthorDetailPage({
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
   const [booksRevision, setBooksRevision] = useState(0);
-  const refreshAfterListMissingChange = useCallback(() => {
-    // Keep acknowledged switch values mounted while refreshing metadata
-    // and the book membership shown by every series section.
-    setBooksRevision((value) => value + 1);
-    void loadA(undefined, true);
-  }, [loadA]);
+  const refreshAfterListMissingChange = useCallback(async () => {
+    // Membership changes invalidate page-wide numeric selections; clear
+    // them rather than risking a same-ID selection in another library.
+    clearSel();
+    const refreshed = await loadA(undefined, true);
+    if (refreshed) setBooksRevision((value) => value + 1);
+  }, [loadA, clearSel]);
 
   // Multi-select. Mirrors the desktop wiring — page-wide selection
   // set, lazy series-book cache so "Select all" can include
