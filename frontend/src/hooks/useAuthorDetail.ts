@@ -56,6 +56,9 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   const loadA = useCallback(
     (signal?: AbortSignal) => {
       const requestKey = `${authorIdNum}:${authorSlug ?? ""}`;
+      // A late callback from an unmounted/previous author must not
+      // supersede the active author's in-flight request.
+      if (activeKeyRef.current !== requestKey) return Promise.resolve();
       const requestId = ++requestIdRef.current;
       setLd(true);
       // v2.20.0 — `loadAuthorDetailViaPerson` resolves the author's
