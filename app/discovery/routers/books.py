@@ -19,7 +19,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 from app import state
 from app.discovery import filters as _filters
 from app.discovery.filtered_rows import HIDE_SET, SHOW_SET
-from app.discovery.database import get_db, HF, cleanup_empty_series, attach_contributors, load_contributors
+from app.discovery.database import get_db, get_active_library, HF, cleanup_empty_series, attach_contributors, load_contributors
 from app.discovery.cross_library import (
     run_across_libraries,
     run_across_libraries_with_counts,
@@ -247,7 +247,10 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     final page is sliced.
     """
     if not content_type:
-        db = await get_db()
+        # Keep the library identity tied to the database selected for this
+        # request, even if another tab changes the active library meanwhile.
+        library_slug = get_active_library()
+        db = await get_db(library_slug)
         try:
             w, p = _build_books_where(
                 search, author_id, series_id, False, book_type, mam_status,
@@ -293,7 +296,10 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
                 f"{_BOOKS_SELECT} WHERE {w} ORDER BY {o} LIMIT ? OFFSET ?",
                 query_params + [per_page, off],
             )).fetchall()
-            books = [dict(r) for r in rows]
+            books = [
+                {**dict(r), "library_slug": library_slug}
+                for r in rows
+            ]
             await attach_contributors(db, books)
             return {
                 "books": books, "total": cnt, "page": page,
