@@ -1134,7 +1134,7 @@ function DesktopAuthorDetailPage({
         <SourceBadgeRow
           personId={a.person_id}
           sourceIds={a.source_ids || {}}
-          onUpdate={() => loadA()}
+          onUpdate={async () => { await loadA(); }}
         />
       ) : null}
 
@@ -1462,7 +1462,7 @@ function DesktopAuthorDetailPage({
           closing={sbClosing}
           onClose={closeSb}
           onAction={onAction}
-          onEdit={loadA}
+          onEdit={async () => { await loadA(); }}
         />
       ) : null}
     </div>
