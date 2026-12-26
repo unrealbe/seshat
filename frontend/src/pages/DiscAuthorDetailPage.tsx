@@ -6,7 +6,7 @@
 // primary fetch and `?include_cross_library=1` asks the backend for
 // same-normalized-name matches in every other library. The UI then renders
 // tabs (Combined / Ebook / Audiobook) that show each library's copy.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "../theme";
 import type { Theme } from "../theme";
 import { api, slugQuery } from "../api";
@@ -126,6 +126,8 @@ function IS({
   const t = useTheme();
   const [ld, setLd] = useState(false);
   const [bks, setBks] = useState<Book[] | null>(null);
+  const requestIdRef = useRef(0);
+  const previousOwnerRef = useRef(isOwner);
   const lkey = `${librarySlug || "active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner-vs-incidental display.
@@ -147,6 +149,7 @@ function IS({
 
   const load = (force = false) => {
     if (bks && !force) return;
+    const requestId = ++requestIdRef.current;
     setLd(true);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     // Owner sees the whole series; an incidental guest sees only their
@@ -161,27 +164,31 @@ function IS({
     api
       .get<{ books?: Book[] }>(url)
       .then((d) => {
+        if (requestIdRef.current !== requestId) return;
         const books = d.books || [];
-        const previousIds = new Set((bks || []).map((book) => book.id));
-        const nextIds = new Set(books.map((book) => book.id));
-        const removedIds = [...previousIds].filter((id) => !nextIds.has(id));
-        if (removedIds.length > 0) onDeselectMany?.(removedIds);
         setBks(books);
         setLd(false);
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
-      .catch(() => setLd(false));
+      .catch(() => {
+        if (requestIdRef.current === requestId) setLd(false);
+      });
   };
 
   useEffect(() => {
     load();
+    return () => { requestIdRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (booksRevision > 0) load(true);
+    if (booksRevision > 0 || previousOwnerRef.current !== isOwner) {
+      previousOwnerRef.current = isOwner;
+      load(true);
+    }
+    return () => { requestIdRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booksRevision]);
+  }, [booksRevision, isOwner]);
 
   // Series-detail nav (carry the library slug so it resolves the right
   // per-library series).
@@ -301,6 +308,7 @@ function IS({
               slug={librarySlug}
               seriesName={series.name}
               initialOn={series.list_missing}
+              refreshRevision={booksRevision}
               onChanged={onListMissingChanged}
             />
           </>
@@ -1439,11 +1447,12 @@ function DesktopAuthorDetailPage({
         onBooksLoaded={onBooksLoaded}
         onNav={onNav}
         booksRevision={booksRevision}
-        onListMissingChanged={() => {
-          // Preserve the mounted switch's acknowledged PUT state while
-          // independently refreshing book membership and selectable IDs.
-          setBooksRevision((value) => value + 1);
-          void loadA(undefined, true);
+        onListMissingChanged={async () => {
+          // Membership changes invalidate page-wide numeric selections; clear
+          // them rather than risking a same-ID selection in another library.
+          clearSel();
+          const refreshed = await loadA(undefined, true);
+          if (refreshed) setBooksRevision((value) => value + 1);
         }}
       />
 
