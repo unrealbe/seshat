@@ -253,7 +253,8 @@ async def get_authors(search: str = Query(None), sort: str = Query("name"), sort
         sql, p = _build_authors_sql(
             search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing,
         )
-        return {"authors": [dict(r) for r in await (await db.execute(sql, p)).fetchall()]}
+        library_slug = get_active_library()
+        return {"authors": [{**dict(r), "library_slug": library_slug} for r in await (await db.execute(sql, p)).fetchall()]}
     finally:
         await db.close()
 
