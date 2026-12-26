@@ -37,8 +37,8 @@ export function ListSeriesMissingSwitch({
       );
       toast.success(
         result.on
-          ? `${seriesName}: ${result.shown ?? 0} missing book(s) restored to the list`
-          : `${seriesName}: ${result.hidden ?? 0} missing book(s) hidden from the list`,
+          ? `${seriesName}: Missing Books inclusion enabled; ${result.shown ?? 0} record(s) updated`
+          : `${seriesName}: Missing Books inclusion disabled; ${result.hidden ?? 0} record(s) updated`,
       );
       setOn(result.on);
       onChanged?.();
