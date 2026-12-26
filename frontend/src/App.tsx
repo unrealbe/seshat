@@ -238,6 +238,14 @@ function SeshatApp() {
   const [section, setSection] = useState<Section>(loadSavedSection);
 
   const nav = (p: string, arg?: string | number | null) => {
+    // A native deep link is only an entry point. Once the user navigates
+    // inside the app, let the persisted SPA state become authoritative.
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("page");
+      url.searchParams.delete("arg");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch { /* URL cleanup must not block navigation */ }
     setPage(p);
     const resolvedArg = arg ?? null;
     setPageArg(resolvedArg);
