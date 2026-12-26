@@ -12,12 +12,15 @@ export function ListSeriesMissingSwitch({
   seriesName,
   initialOn,
   onChanged,
+  refreshRevision = 0,
 }: {
   seriesId: number;
   slug?: string | null;
   seriesName: string;
   initialOn?: number | boolean;
   onChanged?: () => void;
+  /** Increment only after a successful detail refresh; preserves PUT state on failed reads. */
+  refreshRevision?: number;
 }) {
   const t = useTheme();
   const [on, setOn] = useState<boolean | null>(
@@ -27,7 +30,7 @@ export function ListSeriesMissingSwitch({
 
   useEffect(() => {
     if (initialOn !== undefined) setOn(Boolean(initialOn));
-  }, [initialOn, seriesId, slug]);
+  }, [initialOn, seriesId, slug, refreshRevision]);
 
   const path = `/discovery/series/${seriesId}/list-missing${slug ? `?slug=${encodeURIComponent(slug)}` : ""}`;
 
