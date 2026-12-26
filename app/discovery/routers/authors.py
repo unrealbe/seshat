@@ -248,12 +248,14 @@ async def get_authors(search: str = Query(None), sort: str = Query("name"), sort
             ]
         return {"authors": authors}
 
-    db = await get_db()
+    # Capture the source library before get_db() awaits connection setup.
+    # The returned author IDs and their slug must describe the same database.
+    library_slug = get_active_library()
+    db = await get_db(library_slug)
     try:
         sql, p = _build_authors_sql(
             search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing,
         )
-        library_slug = get_active_library()
         rows = await (await db.execute(sql, p)).fetchall()
         return {
             "authors": [
