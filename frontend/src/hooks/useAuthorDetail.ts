@@ -39,12 +39,13 @@ export interface UseAuthorDetail {
   authorIdNum: number;
   authorSlug: string | null;
   /** Reload the detail; pass an AbortSignal to cancel an in-flight load. */
-  loadA: (signal?: AbortSignal) => Promise<void>;
+  loadA: (signal?: AbortSignal, background?: boolean) => Promise<void>;
 }
 
 export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   const { authorIdNum, authorSlug } = parseAuthorId(authorId);
   const [a, setA] = useState<AuthorDetail | null>(null);
+  const [snapshotKey, setSnapshotKey] = useState<string | null>(null);
   const [ld, setLd] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const activeKeyRef = useRef(`${authorIdNum}:${authorSlug ?? ""}`);
@@ -54,13 +55,13 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   activeKeyRef.current = `${authorIdNum}:${authorSlug ?? ""}`;
 
   const loadA = useCallback(
-    (signal?: AbortSignal) => {
+    (signal?: AbortSignal, background = false) => {
       const requestKey = `${authorIdNum}:${authorSlug ?? ""}`;
       // A late callback from an unmounted/previous author must not
       // supersede the active author's in-flight request.
       if (activeKeyRef.current !== requestKey) return Promise.resolve();
       const requestId = ++requestIdRef.current;
-      setLd(true);
+      if (!background) setLd(true);
       // v2.20.0 — `loadAuthorDetailViaPerson` resolves the author's
       // canonical person_id and fetches /discovery/persons/{person_id}
       // for the unified cross-library view, adapting the response to
@@ -70,6 +71,7 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
         .then((d) => {
           if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return;
           setA(d);
+          setSnapshotKey(requestKey);
           setLoadErr(null);
           setLd(false);
         })
@@ -96,5 +98,11 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
     return () => c.abort();
   }, [loadA, authorIdNum]);
 
-  return { a, ld, loadErr, authorIdNum, authorSlug, loadA };
+  const currentKey = `${authorIdNum}:${authorSlug ?? ""}`;
+  // Never expose a previous author's snapshot under the new route. This
+  // also prevents its series controls and header actions targeting old IDs.
+  return {
+    a: snapshotKey === currentKey ? a : null,
+    ld, loadErr, authorIdNum, authorSlug, loadA,
+  };
 }
