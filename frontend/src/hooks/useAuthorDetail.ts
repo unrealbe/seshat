@@ -47,7 +47,7 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   const [a, setA] = useState<AuthorDetail | null>(null);
   const [snapshotKey, setSnapshotKey] = useState<string | null>(null);
   const [ld, setLd] = useState(true);
-  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [loadErrState, setLoadErrState] = useState<{ key: string; error: string } | null>(null);
   const activeKeyRef = useRef(`${authorIdNum}:${authorSlug ?? ""}`);
   const requestIdRef = useRef(0);
   // Update during render so a response from the previous route cannot
@@ -72,14 +72,14 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
           if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return;
           setA(d);
           setSnapshotKey(requestKey);
-          setLoadErr(null);
+          setLoadErrState(null);
           setLd(false);
         })
         .catch((e) => {
           if (api.isAbort(e)) return;
           if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return;
           console.error(e);
-          setLoadErr((e as Error).message || String(e));
+          setLoadErrState({ key: requestKey, error: (e as Error).message || String(e) });
           setLd(false);
         });
     },
@@ -89,7 +89,7 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   useEffect(() => {
     // An id that doesn't parse (0) has nothing to load.
     if (!authorIdNum) {
-      setLoadErr("no author id");
+      setLoadErrState({ key: `${authorIdNum}:${authorSlug ?? ""}`, error: "no author id" });
       setLd(false);
       return;
     }
@@ -99,11 +99,12 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   }, [loadA, authorIdNum]);
 
   const currentKey = `${authorIdNum}:${authorSlug ?? ""}`;
+  const currentLoadErr = loadErrState?.key === currentKey ? loadErrState.error : null;
   // Never expose a previous author's snapshot under the new route. This
   // also prevents its series controls and header actions targeting old IDs.
   return {
     a: snapshotKey === currentKey ? a : null,
-    ld: ld || (snapshotKey !== currentKey && !loadErr),
-    loadErr, authorIdNum, authorSlug, loadA,
+    ld: ld || (snapshotKey !== currentKey && !currentLoadErr),
+    loadErr: currentLoadErr, authorIdNum, authorSlug, loadA,
   };
 }
