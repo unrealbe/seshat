@@ -272,14 +272,6 @@ export default function MobileAuthorDetailPage({
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
   const [booksRevision, setBooksRevision] = useState(0);
-  const refreshAfterListMissingChange = useCallback(async () => {
-    // Membership changes invalidate page-wide numeric selections; clear
-    // them rather than risking a same-ID selection in another library.
-    clearSel();
-    const refreshed = await loadA(undefined, true);
-    if (refreshed) setBooksRevision((value) => value + 1);
-  }, [loadA, clearSel]);
-
   // Multi-select. Mirrors the desktop wiring — page-wide selection
   // set, lazy series-book cache so "Select all" can include
   // collapsed series whose books haven't been fetched yet (mobile
@@ -287,6 +279,13 @@ export default function MobileAuthorDetailPage({
   const {
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
   } = useBulkSelection();
+  const refreshAfterListMissingChange = useCallback(async () => {
+    // Membership changes invalidate page-wide numeric selections; clear
+    // them rather than risking a same-ID selection in another library.
+    clearSel();
+    const refreshed = await loadA(undefined, true);
+    if (refreshed) setBooksRevision((value) => value + 1);
+  }, [loadA, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
     a, sel, clearSel, setSelMode, loadA,
   });
