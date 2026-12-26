@@ -77,6 +77,10 @@ async def test_missing_books_paginates_in_database_without_truncating(env):
     assert first["total"] == 65
     assert len(first["books"]) == 60
     assert len(second["books"]) == 5
+    # Desktop author navigation needs the exact source library even when
+    # Missing Books is showing only the active library (not cross-library).
+    assert {book["library_slug"] for book in first["books"]} == {"test"}
+    assert {book["library_slug"] for book in second["books"]} == {"test"}
     assert {b["id"] for b in first["books"]}.isdisjoint(
         {b["id"] for b in second["books"]}
     )
