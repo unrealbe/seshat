@@ -151,7 +151,7 @@ describe("useAuthorDetail", () => {
         rejectRefresh = reject;
       }),
     );
-    let pending: Promise<void> = Promise.resolve();
+    let pending: Promise<boolean> = Promise.resolve(false);
     act(() => {
       pending = result.current.loadA(undefined, true);
     });
