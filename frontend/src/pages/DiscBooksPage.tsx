@@ -453,26 +453,34 @@ function DesktopBooksPage({
         ? (first.library_slug ? `${first.library_slug}:${first.author_id}` : first.author_id)
         : null;
       const heading = authorArg !== null && onNav ? (
-        <button
-          type="button"
+        <a
+          href={`?page=disc-author-detail&arg=${encodeURIComponent(String(authorArg))}`}
           onClick={(event) => {
             event.stopPropagation();
+            // Keep native link behaviour for modified clicks (new tab,
+            // new window, copy link). Only plain clicks use SPA navigation.
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            ) return;
+            event.preventDefault();
             onNav("disc-author-detail", authorArg);
           }}
           title={`Open ${name} to review series and owned books`}
           style={{
-            border: 0,
-            padding: 0,
-            background: "transparent",
             color: t.accent,
             font: "inherit",
             fontWeight: 700,
             cursor: "pointer",
             textAlign: "left",
+            textDecoration: "none",
           }}
         >
           {name} ↗
-        </button>
+        </a>
       ) : name;
       return (
       <Section key={name} title={heading} count={books.length} defaultOpen={!allCollapsed}>
