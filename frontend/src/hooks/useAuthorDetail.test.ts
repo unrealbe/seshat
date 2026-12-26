@@ -90,9 +90,12 @@ describe("useAuthorDetail", () => {
       ({ id }) => useAuthorDetail(id),
       { initialProps: { id: "11" } },
     );
+    const staleReload = result.current.loadA;
     rerender({ id: "12" });
 
     await waitFor(() => expect(result.current.a?.name).toBe("Bram Okafor"));
+    await act(async () => { await staleReload(); });
+    expect(mockLoad).toHaveBeenCalledTimes(2);
     await act(async () => {
       resolvePrevious(author("Ada Quill"));
     });
