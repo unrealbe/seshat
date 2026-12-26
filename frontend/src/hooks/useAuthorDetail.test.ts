@@ -80,6 +80,26 @@ describe("useAuthorDetail", () => {
     expect(mockLoad.mock.calls[2][0]).toBe(12);
   });
 
+  it("does not let a previous author's late response overwrite the current author", async () => {
+    let resolvePrevious!: (value: AuthorDetail) => void;
+    mockLoad
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvePrevious = resolve; }))
+      .mockResolvedValueOnce(author("Bram Okafor"));
+
+    const { result, rerender } = renderHook(
+      ({ id }) => useAuthorDetail(id),
+      { initialProps: { id: "11" } },
+    );
+    rerender({ id: "12" });
+
+    await waitFor(() => expect(result.current.a?.name).toBe("Bram Okafor"));
+    await act(async () => {
+      resolvePrevious(author("Ada Quill"));
+    });
+
+    expect(result.current.a?.name).toBe("Bram Okafor");
+  });
+
   it("aborts the in-flight load on unmount", async () => {
     let signal: AbortSignal | undefined;
     mockLoad.mockImplementation((_id, _slug, s) => {
