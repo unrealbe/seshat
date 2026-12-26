@@ -24,7 +24,7 @@ export function useAuthorScans({
 }: {
   authorIdNum: number;
   authorSlug: string | null | undefined;
-  loadA: () => Promise<void> | void;
+  loadA: () => Promise<unknown> | void;
   /** After the page reloads on a finished scan (desktop bumps its series refresh key). */
   onFinished?: () => void;
 }) {
