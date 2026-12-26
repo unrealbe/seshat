@@ -775,7 +775,7 @@ export default function MobileAuthorDetailPage({
           <SourceBadgeRow
             personId={a.person_id}
             sourceIds={a.source_ids || {}}
-            onUpdate={() => loadA()}
+            onUpdate={async () => { await loadA(); }}
           />
           {/* v2.21.0 Phase F tier 3 + v3.6.0 frontend parity —
               per-author cache state per metadata source. Lives
@@ -1020,7 +1020,7 @@ export default function MobileAuthorDetailPage({
           closing={sbClosing}
           onClose={closeSb}
           onAction={onAction}
-          onEdit={loadA}
+          onEdit={async () => { await loadA(); }}
         />
       )}
     </div>
