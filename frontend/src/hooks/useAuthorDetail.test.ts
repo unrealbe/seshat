@@ -103,6 +103,38 @@ describe("useAuthorDetail", () => {
     expect(result.current.a?.name).toBe("Bram Okafor");
   });
 
+  it("does not expose the previous author's snapshot when the next author load fails", async () => {
+    mockLoad
+      .mockResolvedValueOnce(author("Ada Quill"))
+      .mockRejectedValueOnce(new Error("author B unavailable"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, rerender } = renderHook(
+      ({ id }) => useAuthorDetail(id),
+      { initialProps: { id: "11" } },
+    );
+    await waitFor(() => expect(result.current.a?.name).toBe("Ada Quill"));
+
+    rerender({ id: "12" });
+    await waitFor(() => expect(result.current.ld).toBe(false));
+    expect(result.current.a).toBeNull();
+    expect(result.current.loadErr).toBe("author B unavailable");
+  });
+
+  it("keeps the acknowledged snapshot mounted during a background refresh", async () => {
+    mockLoad.mockResolvedValueOnce(author("Ada Quill"));
+    const { result } = renderHook(() => useAuthorDetail(11));
+    await waitFor(() => expect(result.current.ld).toBe(false));
+
+    mockLoad.mockRejectedValueOnce(new Error("refresh unavailable"));
+    await act(async () => {
+      await result.current.loadA(undefined, true);
+    });
+
+    expect(result.current.ld).toBe(false);
+    expect(result.current.a?.name).toBe("Ada Quill");
+    expect(result.current.loadErr).toBe("refresh unavailable");
+  });
+
   it("aborts the in-flight load on unmount", async () => {
     let signal: AbortSignal | undefined;
     mockLoad.mockImplementation((_id, _slug, s) => {
