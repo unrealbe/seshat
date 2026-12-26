@@ -18,6 +18,7 @@ import { AuthorCacheStatusBadge } from "../components/AuthorCacheStatusBadge";
 import { GoodreadsAuthorCacheStatusBadge } from "../components/GoodreadsAuthorCacheStatusBadge";
 import { useAuthorScans } from "../hooks/useAuthorScans";
 import { ListMissingSwitch } from "../components/ListMissingSwitch";
+import { ListSeriesMissingSwitch } from "../components/ListSeriesMissingSwitch";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
 import { useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
@@ -58,6 +59,8 @@ function MobileSeriesSection({
   onSelectMany,
   onDeselectMany,
   onBooksLoaded,
+  onListMissingChanged,
+  booksRevision = 0,
   authorId,
   onNav,
 }: {
@@ -73,6 +76,8 @@ function MobileSeriesSection({
   onSelectMany?: (ids: number[]) => void;
   onDeselectMany?: (ids: number[]) => void;
   onBooksLoaded?: (key: string, books: Book[]) => void;
+  onListMissingChanged?: () => void;
+  booksRevision?: number;
 }) {
   const t = useTheme();
   const [bks, setBks] = useState<Book[] | null>(null);
@@ -87,8 +92,8 @@ function MobileSeriesSection({
     series.author_mode === "multi_author" || !!series.multi_author;
   const showByline = !isOwner || isCoauthored;
 
-  const load = useCallback(() => {
-    if (bks) return;
+  const load = useCallback((force = false) => {
+    if (bks && !force) return;
     setLd(true);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     const url = isOwner
@@ -99,12 +104,16 @@ function MobileSeriesSection({
       .get<{ books?: Book[] }>(url)
       .then((d) => {
         const books = d.books || [];
+        const previousIds = new Set((bks || []).map((book) => book.id));
+        const nextIds = new Set(books.map((book) => book.id));
+        const removedIds = [...previousIds].filter((id) => !nextIds.has(id));
+        if (removedIds.length > 0) onDeselectMany?.(removedIds);
         setBks(books);
         setLd(false);
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
       .catch(() => setLd(false));
-  }, [series.id, librarySlug, bks, lkey, onBooksLoaded, isOwner, authorId]);
+  }, [series.id, librarySlug, bks, lkey, onBooksLoaded, onDeselectMany, isOwner, authorId]);
 
   // Triggered by MobileSection's open state — we use the lazy
   // pattern by rendering a tiny effect inside the children that
@@ -113,6 +122,11 @@ function MobileSeriesSection({
     if (bks === null && !ld) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (booksRevision > 0) load(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booksRevision]);
 
   const owned = series.owned_count ?? 0;
   const missing = series.missing_count ?? 0;
@@ -173,7 +187,20 @@ function MobileSeriesSection({
             : undefined
       }
       defaultOpen={false}
-      right={quickPick}
+      right={
+        <>
+          {quickPick}
+          {series.list_missing !== undefined ? (
+            <ListSeriesMissingSwitch
+              seriesId={series.id}
+              slug={librarySlug}
+              seriesName={series.name}
+              initialOn={series.list_missing}
+              onChanged={onListMissingChanged}
+            />
+          ) : null}
+        </>
+      }
     >
       {/* v3.0.0 Phase 8 — guest entry point to the full series detail. */}
       {!isOwner ? (
@@ -236,6 +263,7 @@ export default function MobileAuthorDetailPage({
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
+  const [booksRevision, setBooksRevision] = useState(0);
 
   // Multi-select. Mirrors the desktop wiring — page-wide selection
   // set, lazy series-book cache so "Select all" can include
@@ -433,6 +461,13 @@ export default function MobileAuthorDetailPage({
               onSelectMany={selectMany}
               onDeselectMany={deselectMany}
               onBooksLoaded={onBooksLoaded}
+              onListMissingChanged={() => {
+                // Keep the acknowledged switch state mounted while the
+                // author metadata and each series book list refresh.
+                setBooksRevision((value) => value + 1);
+                void loadA(undefined, true);
+              }}
+              booksRevision={booksRevision}
             />
           ))}
           {standalone.length > 0 && (
