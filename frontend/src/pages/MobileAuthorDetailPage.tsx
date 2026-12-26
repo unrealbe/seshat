@@ -264,6 +264,12 @@ export default function MobileAuthorDetailPage({
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
   const [booksRevision, setBooksRevision] = useState(0);
+  const refreshAfterListMissingChange = useCallback(() => {
+    // Keep acknowledged switch values mounted while refreshing metadata
+    // and the book membership shown by every series section.
+    setBooksRevision((value) => value + 1);
+    void loadA(undefined, true);
+  }, [loadA]);
 
   // Multi-select. Mirrors the desktop wiring — page-wide selection
   // set, lazy series-book cache so "Select all" can include
@@ -443,7 +449,7 @@ export default function MobileAuthorDetailPage({
               authorId={block.data?.id}
               slug={block.slug === "active" ? null : block.slug}
               authorName={block.data?.name || a.name}
-              onChanged={() => loadA()}
+              onChanged={refreshAfterListMissingChange}
             />
           </div>
           {(block.data.series || []).map((s) => (
@@ -461,12 +467,7 @@ export default function MobileAuthorDetailPage({
               onSelectMany={selectMany}
               onDeselectMany={deselectMany}
               onBooksLoaded={onBooksLoaded}
-              onListMissingChanged={() => {
-                // Keep the acknowledged switch state mounted while the
-                // author metadata and each series book list refresh.
-                setBooksRevision((value) => value + 1);
-                void loadA(undefined, true);
-              }}
+              onListMissingChanged={refreshAfterListMissingChange}
               booksRevision={booksRevision}
             />
           ))}
