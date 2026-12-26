@@ -1427,8 +1427,10 @@ function DesktopAuthorDetailPage({
         onBooksLoaded={onBooksLoaded}
         onNav={onNav}
         onListMissingChanged={() => {
-          loadA();
-          setRk((k) => k + 1);
+          // The switch keeps the acknowledged PUT value locally. Reload
+          // author metadata, but do not remount it: if this GET fails the
+          // checkbox must not revert to the stale list_missing snapshot.
+          void loadA();
         }}
       />
 
