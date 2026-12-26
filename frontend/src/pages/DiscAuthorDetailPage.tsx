@@ -1430,7 +1430,10 @@ function DesktopAuthorDetailPage({
           // The switch keeps the acknowledged PUT value locally. Reload
           // author metadata, but do not remount it: if this GET fails the
           // checkbox must not revert to the stale list_missing snapshot.
-          void loadA();
+          // Keep the detail subtree mounted while refreshing after a
+          // successful PUT, so the switch's acknowledged value survives
+          // even if the follow-up GET fails.
+          void loadA(undefined, true);
         }}
       />
 
