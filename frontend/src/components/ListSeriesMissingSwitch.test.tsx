@@ -61,7 +61,7 @@ describe("ListSeriesMissingSwitch", () => {
       expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
     });
     expect(success).toHaveBeenCalledWith(
-      "Discworld: 12 missing book(s) hidden from the list",
+      "Discworld: Missing Books inclusion disabled; 12 record(s) updated",
     );
     success.mockRestore();
   });
