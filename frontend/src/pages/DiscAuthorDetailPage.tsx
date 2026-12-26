@@ -127,7 +127,6 @@ function IS({
   const [ld, setLd] = useState(false);
   const [bks, setBks] = useState<Book[] | null>(null);
   const requestIdRef = useRef(0);
-  const previousOwnerRef = useRef(isOwner);
   const lkey = `${librarySlug || "active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner-vs-incidental display.
@@ -138,6 +137,7 @@ function IS({
   // series. `is_owner` is undefined on stale payloads → default to owner
   // (the pre-Phase-7 full-series behavior).
   const isOwner = series.is_owner ?? true;
+  const previousOwnerRef = useRef(isOwner);
   // A co-authored (multi_author) series the author co-owns still shows
   // the byline so the co-author team is visible on each card; a plain
   // per-author owned series suppresses it (redundant — every book is
