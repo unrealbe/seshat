@@ -162,6 +162,10 @@ function IS({
       .get<{ books?: Book[] }>(url)
       .then((d) => {
         const books = d.books || [];
+        const previousIds = new Set((bks || []).map((book) => book.id));
+        const nextIds = new Set(books.map((book) => book.id));
+        const removedIds = [...previousIds].filter((id) => !nextIds.has(id));
+        if (removedIds.length > 0) onDeselectMany?.(removedIds);
         setBks(books);
         setLd(false);
         if (onBooksLoaded) onBooksLoaded(lkey, books);
