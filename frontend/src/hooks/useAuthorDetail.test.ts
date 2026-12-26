@@ -80,6 +80,26 @@ describe("useAuthorDetail", () => {
     expect(mockLoad.mock.calls[2][0]).toBe(12);
   });
 
+  it("reports whether a background refresh actually succeeded", async () => {
+    mockLoad.mockResolvedValueOnce(author("Ada Quill"));
+    const { result } = renderHook(() => useAuthorDetail(11));
+    await waitFor(() => expect(result.current.ld).toBe(false));
+
+    mockLoad.mockResolvedValueOnce(author("Ada Quill updated"));
+    let succeeded = false;
+    await act(async () => {
+      succeeded = await result.current.loadA(undefined, true);
+    });
+    expect(succeeded).toBe(true);
+
+    mockLoad.mockRejectedValueOnce(new Error("refresh unavailable"));
+    let failed = true;
+    await act(async () => {
+      failed = await result.current.loadA(undefined, true);
+    });
+    expect(failed).toBe(false);
+  });
+
   it("does not let a previous author's late response overwrite the current author", async () => {
     let resolvePrevious!: (value: AuthorDetail) => void;
     mockLoad
