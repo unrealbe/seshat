@@ -1,7 +1,7 @@
 // Per-series Missing Books visibility control. The author-detail API
 // returns series.list_missing as part of s.*; no per-series status request
 // is needed. Disabling hides only unowned, released books from Missing Books.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTheme } from "../theme";
 import { api } from "../api";
 import { toast } from "../lib/toast";
@@ -24,6 +24,11 @@ export function ListSeriesMissingSwitch({
     initialOn === undefined ? null : Boolean(initialOn),
   );
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (initialOn !== undefined) setOn(Boolean(initialOn));
+  }, [initialOn, seriesId, slug]);
+
   const path = `/discovery/series/${seriesId}/list-missing${slug ? `?slug=${encodeURIComponent(slug)}` : ""}`;
 
   const toggle = async () => {
