@@ -18,7 +18,7 @@ export function ListSeriesMissingSwitch({
   slug?: string | null;
   seriesName: string;
   initialOn?: number | boolean;
-  onChanged?: () => void;
+  onChanged?: () => void | Promise<void>;
   /** Increment only after a successful detail refresh; preserves PUT state on failed reads. */
   refreshRevision?: number;
 }) {
@@ -49,7 +49,7 @@ export function ListSeriesMissingSwitch({
           : `${seriesName}: Missing Books inclusion disabled; ${result.hidden ?? 0} record(s) updated`,
       );
       setOn(result.on);
-      onChanged?.();
+      await onChanged?.();
     } catch (e) {
       toast.error((e as Error).message || "Couldn't change the series setting");
     } finally {
