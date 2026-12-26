@@ -66,6 +66,27 @@ describe("ListSeriesMissingSwitch", () => {
     success.mockRestore();
   });
 
+  it("syncs a refreshed server setting into an already mounted switch", () => {
+    const { rerender } = render(
+      <ListSeriesMissingSwitch
+        seriesId={42}
+        slug="calibre-library"
+        seriesName="Discworld"
+        initialOn={1}
+      />,
+    );
+    expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(true);
+    rerender(
+      <ListSeriesMissingSwitch
+        seriesId={42}
+        slug="calibre-library"
+        seriesName="Discworld"
+        initialOn={0}
+      />,
+    );
+    expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
+  });
+
   it("does not issue a fallback request when the series state is absent", () => {
     render(
       <ListSeriesMissingSwitch
