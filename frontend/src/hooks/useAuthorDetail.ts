@@ -103,6 +103,7 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   // also prevents its series controls and header actions targeting old IDs.
   return {
     a: snapshotKey === currentKey ? a : null,
-    ld, loadErr, authorIdNum, authorSlug, loadA,
+    ld: ld || (snapshotKey !== currentKey && !loadErr),
+    loadErr, authorIdNum, authorSlug, loadA,
   };
 }
