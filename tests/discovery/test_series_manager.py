@@ -105,6 +105,14 @@ async def _book_series(book_id: int):
         await db.close()
 
 
+async def test_series_list_response_stamps_library_slug(client):
+    await _seed()
+    r = await client.get("/api/discovery/series?include_empty=true")
+    assert r.status_code == 200
+    assert r.json()["series"]
+    assert {row["library_slug"] for row in r.json()["series"]} == {"test"}
+
+
 class TestPromote:
     async def test_promotes_two_per_author_into_shared(self, client):
         await _seed()
