@@ -70,6 +70,21 @@ describe("useListMissing (D6 / F18, G200)", () => {
     warning.mockRestore();
   });
 
+  it("warns when the author detail refresh fails after the switch saves", async () => {
+    const warning = vi.spyOn(toast, "warn");
+    mockGet.mockResolvedValueOnce({ on: true, missing: 4 }).mockResolvedValueOnce({ on: false, missing: 4 });
+    mockPut.mockResolvedValue({ on: false, hidden: 4 });
+    const onChanged = vi.fn().mockResolvedValue(false);
+    const { result } = renderHook(() => useListMissing({ ...opts, onChanged }));
+    await waitFor(() => expect(result.current.st?.on).toBe(true));
+    await act(async () => { await result.current.toggle(); });
+    expect(onChanged).toHaveBeenCalledOnce();
+    expect(warning).toHaveBeenCalledWith(
+      "Tom Clancy: setting saved, but the author details or switch count could not be refreshed. Reload the page to verify the latest state.",
+    );
+    warning.mockRestore();
+  });
+
   it("reloads the switch count when an external series change increments refreshRevision", async () => {
     mockGet.mockResolvedValueOnce({ on: true, missing: 4 }).mockResolvedValueOnce({ on: true, missing: 2 });
     const { result, rerender } = renderHook(
