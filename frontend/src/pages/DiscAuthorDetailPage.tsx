@@ -351,6 +351,7 @@ function IS({
               onAuthorClick={onAuthorClick}
               selMode={selMode}
               sel={sel}
+              selectionLibrarySlug={librarySlug}
               onToggleSel={onToggleSel}
             />
           )}
@@ -389,6 +390,7 @@ function IS({
                   onAuthorClick={onAuthorClick}
                   selMode={selMode}
                   sel={sel}
+                  selectionLibrarySlug={librarySlug}
                   onToggleSel={onToggleSel}
                 />
               ) : (
@@ -401,6 +403,7 @@ function IS({
                   onAuthorClick={onAuthorClick}
                   selMode={selMode}
                   sel={sel}
+                  selectionLibrarySlug={librarySlug}
                   onToggleSel={onToggleSel}
                 />
               )}
@@ -490,6 +493,7 @@ function SA({
           onAuthorClick={onAuthorClick}
           selMode={selMode}
           sel={sel}
+          selectionLibrarySlug={librarySlug}
           onToggleSel={onToggleSel}
         />
       )}
@@ -1816,6 +1820,7 @@ function PerLibraryBlocks({
                 librarySlug={block.slug}
                 selMode={selMode}
                 sel={sel}
+                selectionLibrarySlug={librarySlug}
                 onToggleSel={onToggleSel}
                 onSelectMany={onSelectMany}
                 onDeselectMany={onDeselectMany}
@@ -1835,6 +1840,7 @@ function PerLibraryBlocks({
                 collapsed={allCol}
                 selMode={selMode}
                 sel={sel}
+                selectionLibrarySlug={librarySlug}
                 onToggleSel={onToggleSel}
                 onSelectMany={onSelectMany}
                 onDeselectMany={onDeselectMany}
