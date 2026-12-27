@@ -45,8 +45,9 @@ export function useAuthorBulkActions({
   onDone?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  // Books the lazy series sections loaded, keyed
-  // "{librarySlug || 'active'}:{series.id}".
+  // Books the lazy series sections loaded, keyed by an encoded library slug.
+  // "@active" is a reserved sentinel for the active-library fallback; real
+  // slugs are URI-encoded, so a literal slug "@active" stays distinct.
   const [seriesBooks, setSeriesBooks] = useState<Record<string, Book[]>>({});
 
   // The hook survives author navigation. Never carry lazy-loaded books from
@@ -69,7 +70,7 @@ export function useAuthorBulkActions({
   }, []);
 
   // Every visible book is identified by both its library and local book ID.
-  // Series books are cached by "{librarySlug}:{series.id}".
+  // Series books are cached by "{encodedLibrarySlug}:{series.id}".
   const allVisibleIds = (): string[] => {
     const ids = new Set<string>();
     const activeSlug = a?.active_library_slug || "active";
@@ -81,7 +82,12 @@ export function useAuthorBulkActions({
     }
     Object.entries(seriesBooks).forEach(([key, books]) => {
       const prefix = key.slice(0, key.lastIndexOf(":"));
-      const slug = prefix === "active" ? activeSlug : prefix;
+      let slug: string;
+      try {
+        slug = prefix === "@active" ? activeSlug : decodeURIComponent(prefix);
+      } catch {
+        return;
+      }
       books.forEach((b) => ids.add(bookSelectionKey(slug, b.id)));
     });
     return [...ids];
