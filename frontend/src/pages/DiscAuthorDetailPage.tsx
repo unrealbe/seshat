@@ -1459,8 +1459,8 @@ function DesktopAuthorDetailPage({
           // them rather than risking a same-ID selection in another library.
           clearSel();
           const refreshResult = await loadAStatus(undefined, true);
-    if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
-    return refreshResult !== "failed";
+          if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
+          return refreshResult !== "failed";
         }}
       />
 
@@ -1795,7 +1795,7 @@ function PerLibraryBlocks({
               slug={block.slug === "active" ? null : block.slug}
               authorName={block.data?.name || a.name}
               onChanged={onListMissingChanged}
-        refreshRevision={booksRevision}
+              refreshRevision={booksRevision}
             />
             {series.map((s: Series) => (
               <IS
