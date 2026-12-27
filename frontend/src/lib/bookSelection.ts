@@ -9,8 +9,10 @@ export function bookSelectionKey(librarySlug: string | null | undefined, bookId:
 export function parseBookSelectionKey(key: string): { librarySlug: string; bookId: number } | null {
   const separator = key.lastIndexOf(":");
   if (separator <= 0) return null;
-  const bookId = Number(key.slice(separator + 1));
-  if (!Number.isSafeInteger(bookId) || bookId < 0) return null;
+  const rawBookId = key.slice(separator + 1);
+  if (!/^\\d+$/.test(rawBookId)) return null;
+  const bookId = Number(rawBookId);
+  if (!Number.isSafeInteger(bookId)) return null;
   try {
     return { librarySlug: decodeURIComponent(key.slice(0, separator)), bookId };
   } catch {
