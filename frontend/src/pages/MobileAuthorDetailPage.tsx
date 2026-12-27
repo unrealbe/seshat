@@ -84,7 +84,7 @@ function MobileSeriesSection({
   const [bks, setBks] = useState<Book[] | null>(null);
   const [ld, setLd] = useState(false);
   const requestIdRef = useRef(0);
-  const lkey = `${librarySlug || "active"}:${series.id}`;
+  const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner sees the full series; an incidental
   // guest sees only their own entries (own-entries fetch) + an "N of M"
