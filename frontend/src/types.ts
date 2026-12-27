@@ -251,6 +251,8 @@ export interface Series {
   owned_count?: number;
   missing_count?: number;
   list_missing?: 0 | 1;
+  /** True when the series is deliberately excluded and has no visible linked books. */
+  not_listed?: boolean;
   multi_author?: 0 | 1;
   // v3.0.0 Phase 6/7 — series author-mode taxonomy (ADR-0010) + the
   // per-author ownership flag the author-detail endpoint computes on read

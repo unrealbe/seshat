@@ -118,6 +118,30 @@ describe("ListSeriesMissingSwitch", () => {
     expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(true);
   });
 
+  it("warns when the setting saves but the detail refresh fails", async () => {
+    const warning = vi.spyOn(toast, "warn");
+    mockPut.mockResolvedValue({ on: false, hidden: 2 });
+    const onChanged = vi.fn().mockResolvedValue(false);
+    render(
+      <ListSeriesMissingSwitch
+        seriesId={42}
+        seriesName="Discworld"
+        initialOn={1}
+        onChanged={onChanged}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /List missing/i }));
+    await waitFor(() => {
+      expect(onChanged).toHaveBeenCalledOnce();
+      expect(warning).toHaveBeenCalledWith(
+        "Discworld: setting saved, but the author details could not be refreshed. Reload the page to verify the latest counts.",
+      );
+      expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
+    });
+    warning.mockRestore();
+  });
+
   it("does not issue a fallback request when the series state is absent", () => {
     render(
       <ListSeriesMissingSwitch

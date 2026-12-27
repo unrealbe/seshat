@@ -444,7 +444,16 @@ function DesktopBooksPage({
     return null;
   }, [bks, grp]);
 
-  const viewProps = { selMode, sel, onToggleSel: toggleSel };
+  const openAuthorDetail = onNav
+    ? (authorId: number, librarySlug?: string | null) =>
+        onNav(
+          "disc-author-detail",
+          librarySlug ? `${librarySlug}:${authorId}` : authorId,
+        )
+    : undefined;
+  const viewProps = {
+    selMode, sel, onToggleSel: toggleSel, onAuthorClick: openAuthorDetail,
+  };
   let content: React.ReactNode;
   if (grp === "author" && groupedEntries) {
     content = groupedEntries.map(([name, books]) => {

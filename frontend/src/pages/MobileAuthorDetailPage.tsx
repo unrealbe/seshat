@@ -76,7 +76,7 @@ function MobileSeriesSection({
   onSelectMany?: (ids: number[]) => void;
   onDeselectMany?: (ids: number[]) => void;
   onBooksLoaded?: (key: string, books: Book[]) => void;
-  onListMissingChanged?: () => void;
+  onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
   booksRevision?: number;
 }) {
   const t = useTheme();
@@ -90,6 +90,8 @@ function MobileSeriesSection({
   // subtitle. `is_owner` undefined → owner (pre-Phase-7 behavior).
   const isOwner = series.is_owner ?? true;
   const previousOwnerRef = useRef(isOwner);
+  // A non-zero revision on mount is the initial snapshot, not a refresh event.
+  const previousBooksRevisionRef = useRef(booksRevision);
   const isCoauthored =
     series.author_mode === "multi_author" || !!series.multi_author;
   const showByline = !isOwner || isCoauthored;
@@ -127,7 +129,9 @@ function MobileSeriesSection({
   }, []);
 
   useEffect(() => {
-    if (booksRevision > 0 || previousOwnerRef.current !== isOwner) {
+    const revisionChanged = previousBooksRevisionRef.current !== booksRevision;
+    previousBooksRevisionRef.current = booksRevision;
+    if (revisionChanged || previousOwnerRef.current !== isOwner) {
       previousOwnerRef.current = isOwner;
       load(true);
     }
@@ -146,8 +150,10 @@ function MobileSeriesSection({
     (bks
       ? bks.some((b) => b.is_omnibus)
       : (series.author_omnibus_count || 0) > 0);
-  const countLabel = omnibusOnly
-    ? "Omnibus"
+  const countLabel = series.not_listed
+    ? "Not listed"
+    : omnibusOnly
+      ? "Omnibus"
     : isOwner
       ? `${owned}/${total}`
       : `${series.author_book_count ?? 0} of ${total}`;
@@ -285,6 +291,7 @@ export default function MobileAuthorDetailPage({
     clearSel();
     const refreshed = await loadA(undefined, true);
     if (refreshed) setBooksRevision((value) => value + 1);
+    return refreshed;
   }, [loadA, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
     a, sel, clearSel, setSelMode, loadA,

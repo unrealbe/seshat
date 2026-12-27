@@ -31,7 +31,7 @@ interface BookViewItemProps {
   selected?: boolean;
   onToggleSel?: (id: number) => void;
   // v3.0.0 Phase 7 — when set, byline author names link to author detail.
-  onAuthorClick?: (authorId: number) => void;
+  onAuthorClick?: (authorId: number, librarySlug?: string | null) => void;
 }
 
 // Wrapper props for the list/grid components. The `books` array and
@@ -49,7 +49,7 @@ interface BookViewListProps {
   sel?: Set<number>;
   onToggleSel?: (id: number) => void;
   // v3.0.0 Phase 7 — forwarded to each row's byline (clickable author names).
-  onAuthorClick?: (authorId: number) => void;
+  onAuthorClick?: (authorId: number, librarySlug?: string | null) => void;
 }
 
 // Resolve the cover src for a book row. Books from cross-library
@@ -84,16 +84,52 @@ function pairedFormat(book:any):"ebook"|"audiobook"|null{
 // `onAuthorClick` is supplied (surfaces without nav access omit it → plain
 // text). Falls back to the single `author_name` when the backend didn't
 // stamp a `contributors` array (older payloads / non-flipped endpoints).
-function renderByline(book:Book,tg:string,onAuthorClick?:(authorId:number)=>void){
-  const contribs=book.contributors;
-  if(!contribs||contribs.length===0)return book.author_name||null;
-  const shown=contribs.slice(0,2);
-  const extra=contribs.length-shown.length;
-  const all=contribs.map(c=>c.name).join(", ");
-  // Flex layout so the names TRUNCATE (inner span, ellipsis, minWidth:0)
-  // while "+N more" stays pinned + always visible — otherwise a 3+ author
-  // byline in a narrow card clipped the suffix entirely.
-  return <span style={{display:"inline-flex",minWidth:0,maxWidth:"100%",verticalAlign:"bottom"}} title={extra>0?all:undefined}><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0}}>{shown.map((c,i)=><span key={c.author_id}>{i>0?", ":""}{onAuthorClick?<span onClick={e=>{e.stopPropagation();onAuthorClick(c.author_id)}} style={{cursor:"pointer",textDecoration:"underline",textDecorationStyle:"dotted",textUnderlineOffset:2}}>{c.name}</span>:c.name}</span>)}</span>{extra>0?<span style={{color:tg,flexShrink:0,whiteSpace:"nowrap"}}>{` +${extra} more`}</span>:null}</span>;
+function renderByline(
+  book: Book,
+  tg: string,
+  onAuthorClick?: (authorId: number, librarySlug?: string | null) => void,
+) {
+  const linkName = (name: string, authorId?: number | null) =>
+    onAuthorClick && authorId != null ? (
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onAuthorClick(authorId, book.library_slug);
+        }}
+        style={{
+          padding: 0, border: 0, background: "transparent", color: "inherit",
+          font: "inherit", cursor: "pointer", textDecoration: "underline",
+          textDecorationStyle: "dotted", textUnderlineOffset: 2,
+        }}
+      >
+        {name}
+      </button>
+    ) : name;
+
+  const contribs = book.contributors;
+  if (!contribs || contribs.length === 0) {
+    return book.author_name ? linkName(book.author_name, book.author_id) : null;
+  }
+  const shown = contribs.slice(0, 2);
+  const extra = contribs.length - shown.length;
+  const all = contribs.map((c) => c.name).join(", ");
+  return (
+    <span
+      style={{ display: "inline-flex", minWidth: 0, maxWidth: "100%", verticalAlign: "bottom" }}
+      title={extra > 0 ? all : undefined}
+    >
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+        {shown.map((c, i) => (
+          <span key={c.author_id}>
+            {i > 0 ? ", " : ""}
+            {linkName(c.name, c.author_id)}
+          </span>
+        ))}
+      </span>
+      {extra > 0 ? <span style={{ color: tg, flexShrink: 0, whiteSpace: "nowrap" }}>{` +${extra} more`}</span> : null}
+    </span>
+  );
 }
 
 export function BCard({book,onClick,showAuthor,highlightAuthorId,showMamLink,onSendToPipeline,selMode,selected,onToggleSel,onAuthorClick}:BookViewItemProps){const t=useTheme();const isUp=!!book.is_unreleased;const hasCover=book.cover_url||book.cover_path||book.audiobookshelf_id;const isOtherAuthor=highlightAuthorId&&book.author_id&&book.author_id!==highlightAuthorId;const paired=pairedFormat(book);

@@ -18,7 +18,7 @@ export function ListSeriesMissingSwitch({
   slug?: string | null;
   seriesName: string;
   initialOn?: number | boolean;
-  onChanged?: () => void | Promise<void>;
+  onChanged?: () => void | boolean | Promise<void | boolean>;
   /** Increment only after a successful detail refresh; preserves PUT state on failed reads. */
   refreshRevision?: number;
 }) {
@@ -49,7 +49,12 @@ export function ListSeriesMissingSwitch({
           : `${seriesName}: Missing Books inclusion disabled; ${result.hidden ?? 0} record(s) updated`,
       );
       setOn(result.on);
-      await onChanged?.();
+      const refreshed = await onChanged?.();
+      if (refreshed === false) {
+        toast.warn(
+          `${seriesName}: setting saved, but the author details could not be refreshed. Reload the page to verify the latest counts.`,
+        );
+      }
     } catch (e) {
       toast.error((e as Error).message || "Couldn't change the series setting");
     } finally {

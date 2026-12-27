@@ -95,7 +95,7 @@ interface ISProps extends SectionSharedProps {
   // `${librarySlug}:${series.id}` to disambiguate cross-library
   // namespaces.
   onBooksLoaded?: (key: string, books: Book[]) => void;
-  onListMissingChanged?: () => void;
+  onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
   booksRevision?: number;
   // v3.0.0 Phase 7 — nav for the guest "N of M" pill + clickable byline names.
   onNav: NavFn;
@@ -138,6 +138,8 @@ function IS({
   // (the pre-Phase-7 full-series behavior).
   const isOwner = series.is_owner ?? true;
   const previousOwnerRef = useRef(isOwner);
+  // A non-zero revision on mount is the initial snapshot, not a refresh event.
+  const previousBooksRevisionRef = useRef(booksRevision);
   // A co-authored (multi_author) series the author co-owns still shows
   // the byline so the co-author team is visible on each card; a plain
   // per-author owned series suppresses it (redundant — every book is
@@ -182,7 +184,9 @@ function IS({
   }, []);
 
   useEffect(() => {
-    if (booksRevision > 0 || previousOwnerRef.current !== isOwner) {
+    const revisionChanged = previousBooksRevisionRef.current !== booksRevision;
+    previousBooksRevisionRef.current = booksRevision;
+    if (revisionChanged || previousOwnerRef.current !== isOwner) {
       previousOwnerRef.current = isOwner;
       load(true);
     }
@@ -252,8 +256,10 @@ function IS({
   const omnibusOnly =
     regCount === 0 &&
     (omnibus ? omnibus.length > 0 : (series.author_omnibus_count || 0) > 0);
-  const countStr = omnibusOnly
-    ? "Omnibus"
+  const countStr = series.not_listed
+    ? "Not listed"
+    : omnibusOnly
+      ? "Omnibus"
     : !isOwner
       ? `${ownCount}/${regCount} · ${series.book_count || 0} total`
       : `${ownCount}/${regCount}`;
@@ -1453,6 +1459,7 @@ function DesktopAuthorDetailPage({
           clearSel();
           const refreshed = await loadA(undefined, true);
           if (refreshed) setBooksRevision((value) => value + 1);
+          return refreshed;
         }}
       />
 
@@ -1584,7 +1591,7 @@ function PerLibraryBlocks({
   onDeselectMany: (ids: number[]) => void;
   onBooksLoaded: (key: string, books: Book[]) => void;
   onNav: NavFn;
-  onListMissingChanged: () => void;
+  onListMissingChanged: () => void | boolean | Promise<void | boolean>;
   booksRevision: number;
 }) {
   const crossLib = a.cross_library || {};
