@@ -71,7 +71,7 @@ export function useBooksList({
       api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc",
       ),
-      api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+      api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
       ),
     ]);
@@ -153,8 +153,8 @@ export function useBooksList({
   };
 
   /** Ignore or restore a whole series; only series_off rows are restored. */
-  const toggleSeriesListMissing = async (seriesId: number, on: boolean) => {
-    await api.put(`/discovery/series/${seriesId}/list-missing`, { on });
+  const toggleSeriesListMissing = async (seriesId: number, on: boolean, slug?: string | null) => {
+    await api.put(`/discovery/series/${seriesId}/list-missing${slugQuery(slug)}`, { on });
     await refreshMissingOptions();
     await load(1);
   };
