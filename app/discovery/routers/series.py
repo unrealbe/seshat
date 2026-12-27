@@ -277,7 +277,12 @@ async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | 
     if not isinstance(data.get("on"), bool):
         raise HTTPException(400, 'body must be {"on": true | false}')
     on = data["on"]
-    db = await get_db(slug)
+    # Resolve the library before the first await. Re-reading the active
+    # library after opening the connection can pair one library's DB with
+    # another library's roster cache if the user switches libraries.
+    from app.discovery.database import get_active_library
+    effective_slug = slug or get_active_library()
+    db = await get_db(effective_slug)
     try:
         row = await (await db.execute(
             "SELECT name, list_missing FROM series WHERE id = ?", (sid,),
@@ -297,7 +302,7 @@ async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | 
                 )).fetchall()
             ]
             # Restore decisions must use the current author switches, not a cached roster.
-            roster = await roster_mod.load_roster(db, slug, force=True)
+            roster = await roster_mod.load_roster(db, effective_slug, force=True)
             visibility = await list_missing.reconcile_hidden_books(db, roster, ids)
             changed = visibility["shown"] + visibility["kept_hidden"]
             result = {
