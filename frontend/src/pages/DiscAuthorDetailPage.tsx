@@ -128,7 +128,7 @@ function IS({
   const [ld, setLd] = useState(false);
   const [bks, setBks] = useState<Book[] | null>(null);
   const requestIdRef = useRef(0);
-  const lkey = `${librarySlug || "active"}:${series.id}`;
+  const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner-vs-incidental display.
   // `is_owner` (computed on read by the author-detail endpoint) is true
@@ -418,7 +418,7 @@ function IS({
 // ─── Standalone Section ─────────────────────────────────────
 interface SAProps extends SectionSharedProps {
   books: Book[];
-  librarySlug?: string | null;
+  librarySlug: string;
   // v3.0.0 Phase 7 — nav for clickable co-author byline names.
   onNav: NavFn;
 }
@@ -440,7 +440,7 @@ function SA({
   const t = useTheme();
   const onAuthorClick = (aid: number, slug?: string | null) =>
     onNav("disc-author-detail", slug ? `${slug}:${aid}` : aid);
-  const ids = books.map((b) => bookSelectionKey(librarySlug || b.library_slug, b.id));
+  const ids = books.map((b) => bookSelectionKey(librarySlug, b.id));
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
   const quickPick = selMode ? (
