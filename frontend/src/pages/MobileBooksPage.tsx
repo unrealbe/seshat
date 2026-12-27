@@ -520,6 +520,7 @@ export default function MobileBooksPage({
                   onClick={() => setSb(b)}
                   showAuthor={showAuthor}
                   showMamLink={mamOn}
+                  selMode={selMode}
               onAuthorClick={onNav
                 ? (authorId, librarySlug) => onNav(
                     "disc-author-detail",
