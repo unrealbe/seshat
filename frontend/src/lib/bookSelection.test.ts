@@ -11,7 +11,7 @@ describe("library-qualified book selection keys", () => {
     const other = bookSelectionKey("audiobooks", 42);
 
     expect(active).not.toBe(other);
-    expect(new Set([active, other])).toHaveSize(2);
+    expect(new Set([active, other]).size).toBe(2);
     expect(parseBookSelectionKey(active)).toEqual({
       librarySlug: "calibre-main",
       bookId: 42,
