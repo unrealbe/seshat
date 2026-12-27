@@ -136,7 +136,8 @@ function IS({
   // show only their own entries + an "N of M" pill linking to the full
   // series. `is_owner` is undefined on stale payloads → default to owner
   // (the pre-Phase-7 full-series behavior).
-  const isOwner = series.is_owner ?? true;
+  // A fully excluded series is retained only as a restore affordance, not a guest view.
+  const isOwner = series.not_listed ? true : (series.is_owner ?? true);
   const previousOwnerRef = useRef(isOwner);
   // A non-zero revision on mount is the initial snapshot, not a refresh event.
   const previousBooksRevisionRef = useRef(booksRevision);
