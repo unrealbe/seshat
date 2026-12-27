@@ -100,6 +100,30 @@ describe("useAuthorDetail", () => {
     expect(failed).toBe(false);
   });
 
+  it("reports a superseded refresh separately from a failed refresh", async () => {
+    mockLoad.mockResolvedValueOnce(author("Ada Quill"));
+    const { result } = renderHook(() => useAuthorDetail(11));
+    await waitFor(() => expect(result.current.ld).toBe(false));
+
+    let resolveFirst!: (value: AuthorDetail) => void;
+    mockLoad
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce(author("Ada Quill latest"));
+
+    let first: Promise<string> = Promise.resolve("");
+    let second: Promise<string> = Promise.resolve("");
+    act(() => {
+      first = result.current.loadAStatus(undefined, true);
+      second = result.current.loadAStatus(undefined, true);
+    });
+    await act(async () => {
+      expect(await second).toBe("loaded");
+      resolveFirst(author("Ada Quill stale"));
+      expect(await first).toBe("superseded");
+    });
+    expect(result.current.a?.name).toBe("Ada Quill latest");
+  });
+
   it("does not let a previous author's late response overwrite the current author", async () => {
     let resolvePrevious!: (value: AuthorDetail) => void;
     mockLoad
