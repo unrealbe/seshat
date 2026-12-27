@@ -30,6 +30,23 @@ describe("useAuthorBulkActions series cache", () => {
     await waitFor(() => expect(result.current.allVisibleIds()).toEqual([]));
   });
 
+  it("clears the selection when the author changes", async () => {
+    const clearSel = vi.fn();
+    const setSelMode = vi.fn();
+    const { rerender } = renderHook(
+      ({ a }) => useAuthorBulkActions({
+        a, sel: new Set<number>(), clearSel, setSelMode, loadA: vi.fn(),
+      }),
+      { initialProps: { a: author(11, "calibre-library") } },
+    );
+
+    rerender({ a: author(12, "calibre-library") });
+    await waitFor(() => {
+      expect(clearSel).toHaveBeenCalled();
+      expect(setSelMode).toHaveBeenCalledWith(false);
+    });
+  });
+
   it("keeps the cache when the same author's detail is refreshed", async () => {
     const { result, rerender } = renderHook(
       ({ a }) => useAuthorBulkActions({
