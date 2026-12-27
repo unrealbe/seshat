@@ -277,7 +277,12 @@ async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | 
     if not isinstance(data.get("on"), bool):
         raise HTTPException(400, 'body must be {"on": true | false}')
     on = data["on"]
-    db = await get_db(slug)
+    # Resolve the library before the first await. Re-reading the active
+    # library after opening the connection can pair one library's DB with
+    # another library's roster cache if the user switches libraries.
+    from app.discovery.database import get_active_library
+    effective_slug = slug or get_active_library()
+    db = await get_db(effective_slug)
     try:
         row = await (await db.execute(
             "SELECT name, list_missing FROM series WHERE id = ?", (sid,),
@@ -289,13 +294,23 @@ async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | 
             "UPDATE series SET list_missing = ? WHERE id = ?", (1 if on else 0, sid),
         )
         if on:
-            cur = await db.execute(
-                "UPDATE books SET hidden = 0, hidden_reason = NULL "
-                "WHERE series_id = ? AND hidden_reason = ?",
-                (sid, "series_off"),
-            )
-            changed = cur.rowcount or 0
-            result = {"found": True, "on": True, "shown": changed}
+            from app.discovery import list_missing, roster as roster_mod
+            ids = [
+                int(r[0]) for r in await (await db.execute(
+                    "SELECT id FROM books WHERE series_id = ? AND hidden_reason = ?",
+                    (sid, "series_off"),
+                )).fetchall()
+            ]
+            # Restore decisions must use the current author switches, not a cached roster.
+            roster = await roster_mod.load_roster(db, effective_slug, force=True)
+            visibility = await list_missing.reconcile_hidden_books(db, roster, ids)
+            changed = visibility["shown"] + visibility["kept_hidden"]
+            result = {
+                "found": True,
+                "on": True,
+                "shown": visibility["shown"],
+                "kept_hidden": visibility["kept_hidden"],
+            }
         else:
             cur = await db.execute(
                 "UPDATE books SET hidden = 1, hidden_reason = ? "
@@ -356,7 +371,9 @@ async def list_series(
     `total` is the count of series matching all filters before
     pagination; the frontend uses it to render "showing X–Y of N".
     """
-    db = await get_db(slug)
+    from app.discovery.database import get_active_library
+    effective_slug = slug or get_active_library()
+    db = await get_db(effective_slug)
     try:
         # Per-row cover pick: prefer books with any cover signal, then
         # series_index, then pub_date, then id. Correlated subquery on
@@ -453,7 +470,7 @@ async def list_series(
         )).fetchall()
 
         return {
-            "series": [dict(r) for r in rows],
+            "series": [{**dict(r), "library_slug": effective_slug} for r in rows],
             "total": total,
             "limit": limit,
             "offset": offset,

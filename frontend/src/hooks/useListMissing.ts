@@ -13,13 +13,14 @@ interface ListMissingStatus {
 }
 
 export function useListMissing({
-  authorId, slug, authorName, onChanged,
+  authorId, slug, authorName, onChanged, refreshRevision = 0,
 }: {
   authorId: number | null | undefined;
   slug: string | null | undefined;
   authorName: string;
   /** After a switch (the page reloads the author: the missing books moved). */
-  onChanged?: () => void;
+  onChanged?: () => void | boolean | Promise<void | boolean>;
+  refreshRevision?: number;
 }) {
   const [st, setSt] = useState<ListMissingStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -30,16 +31,18 @@ export function useListMissing({
 
   const load = useCallback(
     (signal?: AbortSignal) => {
-      if (!path) return Promise.resolve();
+      if (!path) return Promise.resolve(false);
       return api
         .get<ListMissingStatus>(path, signal)
         .then((d) => {
           setSt(d);
           setErr(null);
+          return true;
         })
         .catch((e) => {
-          if (api.isAbort(e)) return;
+          if (api.isAbort(e)) return true;
           setErr((e as Error).message || String(e));
+          return false;
         });
     },
     [path],
@@ -49,7 +52,7 @@ export function useListMissing({
     const c = new AbortController();
     load(c.signal);
     return () => c.abort();
-  }, [load]);
+  }, [load, refreshRevision]);
 
   const toggle = async () => {
     if (!path || !st || busy) return;
@@ -58,15 +61,21 @@ export function useListMissing({
       const r = await api.put<{ on: boolean; hidden?: number; shown?: number }>(path, { on: !st.on });
       toast.success(
         r.on
-          ? `Listing missing books for ${authorName} again: ${r.shown ?? 0} shown`
-          : `${authorName}: missing books no longer listed, ${r.hidden ?? 0} hidden`,
+          ? "Listing missing books for " + authorName + " again: " + (r.shown ?? 0) + " shown"
+          : authorName + ": missing books no longer listed, " + (r.hidden ?? 0) + " hidden",
       );
-      await load();
-      onChanged?.();
+      const statusRefreshed = await load();
+      const detailRefresh = await onChanged?.();
+      if (!statusRefreshed || detailRefresh === false) {
+        toast.warn(
+          authorName + ": setting saved, but the author details or switch count could not be refreshed. Reload the page to verify the latest state.",
+        );
+      }
     } catch (e) {
       toast.error((e as Error).message || "Couldn't change the switch");
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   return { st, err, busy, toggle };

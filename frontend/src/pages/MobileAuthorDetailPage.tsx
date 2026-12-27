@@ -4,7 +4,7 @@
 // bio + pen-names in collapsed sections, cross-library tabs when
 // the author exists in multiple libraries, then per-series sections
 // (books load on first expand) and a standalone-books section.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, slugQuery } from "../api";
 import { useTheme } from "../theme";
 import { fmtNum } from "../lib/format";
@@ -18,6 +18,7 @@ import { AuthorCacheStatusBadge } from "../components/AuthorCacheStatusBadge";
 import { GoodreadsAuthorCacheStatusBadge } from "../components/GoodreadsAuthorCacheStatusBadge";
 import { useAuthorScans } from "../hooks/useAuthorScans";
 import { ListMissingSwitch } from "../components/ListMissingSwitch";
+import { ListSeriesMissingSwitch } from "../components/ListSeriesMissingSwitch";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
 import { useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
@@ -58,6 +59,8 @@ function MobileSeriesSection({
   onSelectMany,
   onDeselectMany,
   onBooksLoaded,
+  onListMissingChanged,
+  booksRevision = 0,
   authorId,
   onNav,
 }: {
@@ -73,22 +76,30 @@ function MobileSeriesSection({
   onSelectMany?: (ids: number[]) => void;
   onDeselectMany?: (ids: number[]) => void;
   onBooksLoaded?: (key: string, books: Book[]) => void;
+  onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
+  booksRevision?: number;
 }) {
   const t = useTheme();
   const [bks, setBks] = useState<Book[] | null>(null);
   const [ld, setLd] = useState(false);
+  const requestIdRef = useRef(0);
   const lkey = `${librarySlug || "active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner sees the full series; an incidental
   // guest sees only their own entries (own-entries fetch) + an "N of M"
   // subtitle. `is_owner` undefined → owner (pre-Phase-7 behavior).
-  const isOwner = series.is_owner ?? true;
+  // A fully excluded series is retained only as a restore affordance, not a guest view.
+  const isOwner = series.not_listed ? true : (series.is_owner ?? true);
+  const previousOwnerRef = useRef(isOwner);
+  // A non-zero revision on mount is the initial snapshot, not a refresh event.
+  const previousBooksRevisionRef = useRef(booksRevision);
   const isCoauthored =
     series.author_mode === "multi_author" || !!series.multi_author;
   const showByline = !isOwner || isCoauthored;
 
-  const load = useCallback(() => {
-    if (bks) return;
+  const load = useCallback((force = false) => {
+    if (bks && !force) return;
+    const requestId = ++requestIdRef.current;
     setLd(true);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     const url = isOwner
@@ -98,21 +109,36 @@ function MobileSeriesSection({
     api
       .get<{ books?: Book[] }>(url)
       .then((d) => {
+        if (requestIdRef.current !== requestId) return;
         const books = d.books || [];
         setBks(books);
         setLd(false);
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
-      .catch(() => setLd(false));
-  }, [series.id, librarySlug, bks, lkey, onBooksLoaded, isOwner, authorId]);
+      .catch(() => {
+        if (requestIdRef.current === requestId) setLd(false);
+      });
+  }, [series.id, librarySlug, bks, lkey, onBooksLoaded, onDeselectMany, isOwner, authorId]);
 
   // Triggered by MobileSection's open state — we use the lazy
   // pattern by rendering a tiny effect inside the children that
   // fires once when bks is null.
   useEffect(() => {
     if (bks === null && !ld) load();
+    return () => { requestIdRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const revisionChanged = previousBooksRevisionRef.current !== booksRevision;
+    previousBooksRevisionRef.current = booksRevision;
+    if (revisionChanged || previousOwnerRef.current !== isOwner) {
+      previousOwnerRef.current = isOwner;
+      load(true);
+    }
+    return () => { requestIdRef.current += 1; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booksRevision, isOwner]);
 
   const owned = series.owned_count ?? 0;
   const missing = series.missing_count ?? 0;
@@ -125,8 +151,10 @@ function MobileSeriesSection({
     (bks
       ? bks.some((b) => b.is_omnibus)
       : (series.author_omnibus_count || 0) > 0);
-  const countLabel = omnibusOnly
-    ? "Omnibus"
+  const countLabel = series.not_listed
+    ? "Not listed"
+    : omnibusOnly
+      ? "Omnibus"
     : isOwner
       ? `${owned}/${total}`
       : `${series.author_book_count ?? 0} of ${total}`;
@@ -173,7 +201,21 @@ function MobileSeriesSection({
             : undefined
       }
       defaultOpen={false}
-      right={quickPick}
+      right={
+        series.list_missing !== undefined ? (
+          <>
+            {quickPick}
+            <ListSeriesMissingSwitch
+              seriesId={series.id}
+              slug={librarySlug}
+              seriesName={series.name}
+              initialOn={series.list_missing}
+              refreshRevision={booksRevision}
+              onChanged={onListMissingChanged}
+            />
+          </>
+        ) : quickPick
+      }
     >
       {/* v3.0.0 Phase 8 — guest entry point to the full series detail. */}
       {!isOwner ? (
@@ -232,11 +274,11 @@ export default function MobileAuthorDetailPage({
   onNav,
 }: MobileAuthorDetailPageProps) {
   const t = useTheme();
-  const { a, ld, loadErr, loadA, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
-
+  const [booksRevision, setBooksRevision] = useState(0);
   // Multi-select. Mirrors the desktop wiring — page-wide selection
   // set, lazy series-book cache so "Select all" can include
   // collapsed series whose books haven't been fetched yet (mobile
@@ -244,6 +286,14 @@ export default function MobileAuthorDetailPage({
   const {
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
   } = useBulkSelection();
+  const refreshAfterListMissingChange = useCallback(async () => {
+    // Membership changes invalidate page-wide numeric selections; clear
+    // them rather than risking a same-ID selection in another library.
+    clearSel();
+    const refreshResult = await loadAStatus(undefined, true);
+    if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
+    return refreshResult !== "failed";
+  }, [loadAStatus, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
     a, sel, clearSel, setSelMode, loadA,
   });
@@ -415,7 +465,8 @@ export default function MobileAuthorDetailPage({
               authorId={block.data?.id}
               slug={block.slug === "active" ? null : block.slug}
               authorName={block.data?.name || a.name}
-              onChanged={() => loadA()}
+              onChanged={refreshAfterListMissingChange}
+              refreshRevision={booksRevision}
             />
           </div>
           {(block.data.series || []).map((s) => (
@@ -433,6 +484,8 @@ export default function MobileAuthorDetailPage({
               onSelectMany={selectMany}
               onDeselectMany={deselectMany}
               onBooksLoaded={onBooksLoaded}
+              onListMissingChanged={refreshAfterListMissingChange}
+              booksRevision={booksRevision}
             />
           ))}
           {standalone.length > 0 && (
@@ -731,7 +784,7 @@ export default function MobileAuthorDetailPage({
           <SourceBadgeRow
             personId={a.person_id}
             sourceIds={a.source_ids || {}}
-            onUpdate={() => loadA()}
+            onUpdate={async () => { await loadA(); }}
           />
           {/* v2.21.0 Phase F tier 3 + v3.6.0 frontend parity —
               per-author cache state per metadata source. Lives
@@ -753,7 +806,7 @@ export default function MobileAuthorDetailPage({
       <SourceBreakdownPanel
         authorId={authorIdNum}
         slug={authorSlug || a.active_library_slug}
-        onChanged={() => loadA()}
+        onChanged={async () => (await loadAStatus()) !== "failed"}
       />
 
       {/* Bio */}
@@ -976,7 +1029,7 @@ export default function MobileAuthorDetailPage({
           closing={sbClosing}
           onClose={closeSb}
           onAction={onAction}
-          onEdit={loadA}
+          onEdit={async () => { await loadA(); }}
         />
       )}
     </div>

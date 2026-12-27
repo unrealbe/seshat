@@ -58,24 +58,24 @@ export function useBooksList({
   const [reasonCounts, setReasonCounts] = useState<Record<string, number>>({});
   const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
   const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
-  const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
-  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
+  const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }[]>([]);
+  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null; library_slug?: string | null }[]>([]);
 
   // Load filter choices independently of the paginated book list.
   // Include ignored series so the user can restore them from this page.
   const refreshMissingOptions = useCallback(async () => {
     const [authors, ignoredAuthors, series] = await Promise.all([
-      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?has_missing=true&sort=missing&sort_dir=desc",
       ),
-      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+      api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc",
       ),
-      api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number }[] }>(
+      api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
       ),
     ]);
-    const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }>();
+    const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }>();
     for (const author of [...(authors.authors ?? []), ...(ignoredAuthors.authors ?? [])]) {
       mergedAuthors.set(author.id, author);
     }
@@ -146,15 +146,15 @@ export function useBooksList({
   const totalPages = Math.max(1, Math.ceil(total / perPage));
 
   /** Turn the existing per-author Missing Books switch on or off. */
-  const toggleAuthorListMissing = async (authorId: number, on: boolean) => {
-    await api.put(`/discovery/authors/${authorId}/list-missing`, { on });
+  const toggleAuthorListMissing = async (authorId: number, on: boolean, slug?: string | null) => {
+    await api.put(`/discovery/authors/${authorId}/list-missing${slugQuery(slug)}`, { on });
     await refreshMissingOptions();
     await load(1);
   };
 
   /** Ignore or restore a whole series; only series_off rows are restored. */
-  const toggleSeriesListMissing = async (seriesId: number, on: boolean) => {
-    await api.put(`/discovery/series/${seriesId}/list-missing`, { on });
+  const toggleSeriesListMissing = async (seriesId: number, on: boolean, slug?: string | null) => {
+    await api.put(`/discovery/series/${seriesId}/list-missing${slugQuery(slug)}`, { on });
     await refreshMissingOptions();
     await load(1);
   };

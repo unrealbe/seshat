@@ -119,8 +119,15 @@ const PIPELINE_NAV = [
 const NAV_COMPACT_MAX = 1700;
 
 function loadSavedPage(): string {
-  try { return localStorage.getItem("seshat_page") || "dashboard"; }
-  catch { return "dashboard"; }
+  // Native author-detail links carry their destination in the URL so
+  // opening one in a new tab works even though normal in-app navigation
+  // is persisted in localStorage.
+  try {
+    if (new URLSearchParams(window.location.search).get("page") === "disc-author-detail") {
+      return "disc-author-detail";
+    }
+    return localStorage.getItem("seshat_page") || "dashboard";
+  } catch { return "dashboard"; }
 }
 
 function loadSavedPageArg(): string | number | null {
@@ -130,7 +137,10 @@ function loadSavedPageArg(): string | number | null {
   // with authorId=null and spins forever on the initial fetch.
   // We store as string + a flag so numeric IDs round-trip cleanly.
   try {
-    const raw = localStorage.getItem("seshat_page_arg");
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("page") === "disc-author-detail"
+      ? params.get("arg")
+      : localStorage.getItem("seshat_page_arg");
     if (raw === null || raw === "") return null;
     const n = Number(raw);
     return Number.isFinite(n) && String(n) === raw ? n : raw;
@@ -160,7 +170,7 @@ function renderPage(
 
     // Discovery pages (use onNav prop + useTheme context)
     case "disc-library":       return <DiscBooksPage title="Library" apiPath="/discovery/books" extraParams={{owned: "1"}} />;
-    case "disc-missing":       return <DiscBooksPage title="Missing" apiPath="/discovery/missing" showFormatTabs={false} showMissingFilters />;
+    case "disc-missing":       return <DiscBooksPage title="Missing" apiPath="/discovery/missing" showFormatTabs={false} showMissingFilters onNav={nav} />;
     case "disc-upcoming":      return <DiscBooksPage title="Upcoming" apiPath="/discovery/upcoming" />;
     case "disc-authors":       return <DiscAuthorsPage onNav={nav} />;
     case "disc-author-detail": return <DiscAuthorDetailPage authorId={pageArg as number} onNav={nav} />;
@@ -228,6 +238,14 @@ function SeshatApp() {
   const [section, setSection] = useState<Section>(loadSavedSection);
 
   const nav = (p: string, arg?: string | number | null) => {
+    // A native deep link is only an entry point. Once the user navigates
+    // inside the app, let the persisted SPA state become authoritative.
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("page");
+      url.searchParams.delete("arg");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch { /* URL cleanup must not block navigation */ }
     setPage(p);
     const resolvedArg = arg ?? null;
     setPageArg(resolvedArg);

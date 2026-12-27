@@ -248,12 +248,21 @@ async def get_authors(search: str = Query(None), sort: str = Query("name"), sort
             ]
         return {"authors": authors}
 
-    db = await get_db()
+    # Capture the source library before get_db() awaits connection setup.
+    # The returned author IDs and their slug must describe the same database.
+    library_slug = get_active_library() or "default"
+    db = await get_db(library_slug)
     try:
         sql, p = _build_authors_sql(
             search, has_missing, book_type, include_orphans, sort, sort_dir, list_missing,
         )
-        return {"authors": [dict(r) for r in await (await db.execute(sql, p)).fetchall()]}
+        rows = await (await db.execute(sql, p)).fetchall()
+        return {
+            "authors": [
+                {**dict(row), "library_slug": library_slug}
+                for row in rows
+            ]
+        }
     finally:
         await db.close()
 
@@ -324,7 +333,7 @@ async def _author_detail_for_slug(slug: str, aid: int) -> Optional[dict]:
                            JOIN book_authors ba2 ON ba2.book_id=b2.id
                            WHERE ba2.author_id=? AND b2.series_id IS NOT NULL)
             GROUP BY s.id
-            HAVING author_visible_count > 0
+            HAVING author_visible_count > 0 OR s.list_missing = 0
             ORDER BY s.name""",
             (aid, aid)
         )).fetchall()
@@ -338,6 +347,9 @@ async def _author_detail_for_slug(slug: str, aid: int) -> Optional[dict]:
         series_list: list[dict] = []
         for s in series_rows:
             sd = dict(s)
+            sd["not_listed"] = bool(
+                not sd["list_missing"] and sd["series_linked_count"] == 0
+            )
             sd["is_owner"] = bool(
                 sd["series_linked_count"] > 0
                 and sd["author_visible_count"] == sd["series_linked_count"]
@@ -654,16 +666,19 @@ def _stats_for_author_block(block: dict[str, Any]) -> dict[str, Any]:
     ser = block.get("series") or []
     sa_owned = sum(1 for b in sa if (b.get("owned") or 0) == 1)
     sa_total = len(sa)
-    ser_owned = sum(int(s.get("owned_count") or 0) for s in ser)
+    # A fully excluded series remains on the detail page as a restore
+    # affordance, but it is not part of the author's listed-series totals.
+    listed_ser = [s for s in ser if not s.get("not_listed")]
+    ser_owned = sum(int(s.get("owned_count") or 0) for s in listed_ser)
     ser_total = sum(
-        int(s.get("author_book_count") or s.get("book_count") or 0)
-        for s in ser
+        int(s.get("author_book_count") if s.get("author_book_count") is not None else (s.get("book_count") or 0))
+        for s in listed_ser
     )
     return {
         "owned": sa_owned + ser_owned,
         "total": sa_total + ser_total,
         "series_names": {
-            str(s.get("name") or "") for s in ser if s.get("name")
+            str(s.get("name") or "") for s in listed_ser if s.get("name")
         },
     }
 

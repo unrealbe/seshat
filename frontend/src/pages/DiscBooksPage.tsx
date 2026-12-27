@@ -32,6 +32,7 @@ import MobileBooksPage from "./MobileBooksPage";
 import type {
   Book,
   BookAction,
+  NavFn,
 } from "../types";
 
 interface BooksPageProps {
@@ -53,6 +54,7 @@ interface BooksPageProps {
   // no way to surface them without scrolling past discovered misses).
   showOwnedFilter?: boolean;
   showMissingFilters?: boolean;
+  onNav?: NavFn;
 }
 
 // Bulk-action response shapes. All of them may carry an `error` string
@@ -98,6 +100,7 @@ function DesktopBooksPage({
   showFormatTabs = true,
   showOwnedFilter = false,
   showMissingFilters = false,
+  onNav,
 }: BooksPageProps) {
   const t = useTheme();
   const [vm, setVm] = usePersist<ViewMode>(`bp_${title}_vm`, "grid");
@@ -441,18 +444,63 @@ function DesktopBooksPage({
     return null;
   }, [bks, grp]);
 
-  const viewProps = { selMode, sel, onToggleSel: toggleSel };
+  const openAuthorDetail = onNav
+    ? (authorId: number, librarySlug?: string | null) =>
+        onNav(
+          "disc-author-detail",
+          librarySlug ? `${librarySlug}:${authorId}` : authorId,
+        )
+    : undefined;
+  const viewProps = {
+    selMode, sel, onToggleSel: toggleSel, onAuthorClick: openAuthorDetail,
+  };
   let content: React.ReactNode;
   if (grp === "author" && groupedEntries) {
-    content = groupedEntries.map(([name, books]) => (
-      <Section key={name} title={name} count={books.length} defaultOpen={!allCollapsed}>
+    content = groupedEntries.map(([name, books]) => {
+      const first = books[0];
+      const authorArg = first?.author_id
+        ? (first.library_slug ? `${first.library_slug}:${first.author_id}` : first.author_id)
+        : null;
+      const heading = authorArg !== null && onNav ? (
+        <a
+          href={`?page=disc-author-detail&arg=${encodeURIComponent(String(authorArg))}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            // Keep native link behaviour for modified clicks (new tab,
+            // new window, copy link). Only plain clicks use SPA navigation.
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            ) return;
+            event.preventDefault();
+            onNav("disc-author-detail", authorArg);
+          }}
+          title={`Open ${name} to review series and owned books`}
+          style={{
+            color: t.accent,
+            font: "inherit",
+            fontWeight: 700,
+            cursor: "pointer",
+            textAlign: "left",
+            textDecoration: "none",
+          }}
+        >
+          {name} ↗
+        </a>
+      ) : name;
+      return (
+      <Section key={name} title={heading} count={books.length} defaultOpen={!allCollapsed}>
         {vm === "list" ? (
           <BList books={books} onAction={onAction} onBookClick={toggleSb} showAuthor={false} {...viewProps} />
         ) : (
           <BGrid books={books} onAction={onAction} onBookClick={toggleSb} showAuthor={false} {...viewProps} />
         )}
       </Section>
-    ));
+      );
+    });
   } else if (grp === "series" && groupedEntries) {
     content = groupedEntries.map(([name, books]) => (
       <Section key={name} title={name} count={books.length} defaultOpen={!allCollapsed}>
@@ -638,7 +686,7 @@ function DesktopBooksPage({
                         `Stop listing missing books for "${selectedMissingAuthor.name}"? Existing missing books will move to Hidden and can be restored here.`,
                       )) return;
                       try {
-                        await toggleAuthorListMissing(selectedMissingAuthor.id, nextOn);
+                        await toggleAuthorListMissing(selectedMissingAuthor.id, nextOn, selectedMissingAuthor.library_slug);
                         setPg(1);
                         toast.success(nextOn ? "Author restored to Missing Books" : "Author hidden from Missing Books");
                       } catch (e) {
@@ -700,7 +748,7 @@ function DesktopBooksPage({
                         `Stop listing missing books in "${selectedMissingSeries.name}"? Existing missing books will move to Hidden and can be restored here.`,
                       )) return;
                       try {
-                        await toggleSeriesListMissing(selectedMissingSeries.id, nextOn);
+                        await toggleSeriesListMissing(selectedMissingSeries.id, nextOn, selectedMissingSeries.library_slug);
                         setPg(1);
                         toast.success(nextOn ? "Series restored to Missing Books" : "Series hidden from Missing Books");
                       } catch (e) {
