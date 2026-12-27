@@ -1158,7 +1158,7 @@ function DesktopAuthorDetailPage({
       <SourceBreakdownPanel
         authorId={authorIdNum}
         slug={authorSlug || a.active_library_slug}
-        onChanged={() => loadA()}
+        onChanged={async () => (await loadAStatus()) !== "failed"}
       />
 
       {/* v2.21.0 Phase F tier 3 + v3.6.0 frontend parity —
