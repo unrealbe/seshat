@@ -13,7 +13,6 @@ import { isShort } from "../../lib/bookFilters";
 import type { Book, BookActionHandler } from "../../types";
 import { RADIUS, scaleFor } from "./tokens";
 import { MobileBadge } from "./MobileBadge";
-import { bookSelectionKey } from "../../lib/bookSelection";
 
 export interface MobileBookCardProps {
   book: Book;
@@ -26,7 +25,7 @@ export interface MobileBookCardProps {
   selMode?: boolean;
   selected?: boolean;
   selectionKey?: string;
-  onToggleSel?: (key: string) => void;
+  onToggleSel?: ((id: number) => void) | ((key: string) => void);
 }
 
 function coverSrcFor(book: Book): string {
@@ -83,7 +82,7 @@ export function MobileBookCard({
   const authorClick = selMode ? undefined : onAuthorClick;
 
   const handleClick = () => {
-    if (selMode && onToggleSel) onToggleSel(selectionKey || bookSelectionKey(book.library_slug, book.id));
+    if (selMode && onToggleSel) (onToggleSel as (key: string | number) => void)(selectionKey ?? book.id);
     else if (onClick) onClick(book);
   };
 
