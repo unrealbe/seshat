@@ -60,6 +60,6 @@ describe("useAuthorBulkActions series cache", () => {
       result.current.onBooksLoaded("calibre-library:42", [{ id: 7001 } as Book]);
     });
     rerender({ a: { ...author(11, "calibre-library") } });
-    await waitFor(() => expect(result.current.allVisibleIds()).toEqual([7001]));
+    await waitFor(() => expect(result.current.allVisibleIds()).toEqual(["calibre-library:7001"]));
   });
 });
