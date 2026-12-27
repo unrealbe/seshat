@@ -146,8 +146,8 @@ export function useBooksList({
   const totalPages = Math.max(1, Math.ceil(total / perPage));
 
   /** Turn the existing per-author Missing Books switch on or off. */
-  const toggleAuthorListMissing = async (authorId: number, on: boolean) => {
-    await api.put(`/discovery/authors/${authorId}/list-missing`, { on });
+  const toggleAuthorListMissing = async (authorId: number, on: boolean, slug?: string | null) => {
+    await api.put(`/discovery/authors/${authorId}/list-missing${slugQuery(slug)}`, { on });
     await refreshMissingOptions();
     await load(1);
   };
