@@ -77,6 +77,7 @@ export function MobileBookCard({
     !!book.cover_url || !!book.cover_path || !!book.audiobookshelf_id;
   const paired = pairedFormat(book);
   const status = primaryStatus(book);
+  const authorClick = selMode ? undefined : onAuthorClick;
 
   const handleClick = () => {
     if (selMode && onToggleSel) onToggleSel(book.id);
@@ -196,7 +197,7 @@ export function MobileBookCard({
               whiteSpace: "nowrap",
             }}
           >
-            {!onAuthorClick
+            {!authorClick
               ? book.contributors && book.contributors.length > 0
                 ? (() => {
                     const c = book.contributors!;
@@ -213,7 +214,7 @@ export function MobileBookCard({
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          onAuthorClick(contributor.author_id, book.library_slug);
+                          authorClick!(contributor.author_id, book.library_slug);
                         }}
                         style={{
                           padding: 0, border: 0, background: "transparent",
@@ -230,7 +231,7 @@ export function MobileBookCard({
                       type="button"
                       onClick={(event) => {
                         event.stopPropagation();
-                        onAuthorClick(book.author_id!, book.library_slug);
+                        authorClick!(book.author_id!, book.library_slug);
                       }}
                       style={{
                         padding: 0, border: 0, background: "transparent",
