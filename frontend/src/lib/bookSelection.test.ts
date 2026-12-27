@@ -47,5 +47,6 @@ describe("library-qualified book selection keys", () => {
   it("rejects malformed keys", () => {
     expect(parseBookSelectionKey("not-a-qualified-id")).toBeNull();
     expect(parseBookSelectionKey("library:not-a-number")).toBeNull();
+    expect(parseBookSelectionKey("library:")).toBeNull();
   });
 });
