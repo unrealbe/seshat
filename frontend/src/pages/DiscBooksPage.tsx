@@ -748,7 +748,7 @@ function DesktopBooksPage({
                         `Stop listing missing books in "${selectedMissingSeries.name}"? Existing missing books will move to Hidden and can be restored here.`,
                       )) return;
                       try {
-                        await toggleSeriesListMissing(selectedMissingSeries.id, nextOn);
+                        await toggleSeriesListMissing(selectedMissingSeries.id, nextOn, selectedMissingSeries.library_slug);
                         setPg(1);
                         toast.success(nextOn ? "Series restored to Missing Books" : "Series hidden from Missing Books");
                       } catch (e) {
