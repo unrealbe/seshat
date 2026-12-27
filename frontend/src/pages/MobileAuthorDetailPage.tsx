@@ -289,7 +289,7 @@ export default function MobileAuthorDetailPage({
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
   } = useBulkSelection<string>();
   const refreshAfterListMissingChange = useCallback(async () => {
-    // Membership changes invalidate page-wide numeric selections; clear
+    // Membership changes invalidate page-wide library-qualified selections; clear
     // them rather than risking a same-ID selection in another library.
     clearSel();
     const refreshResult = await loadAStatus(undefined, true);
