@@ -108,6 +108,6 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   return {
     a: snapshotKey === currentKey ? a : null,
     ld: ld || (snapshotKey !== currentKey && !currentLoadErr),
-    loadErr: currentLoadErr, authorIdNum, authorSlug, loadA,
+    loadErr: currentLoadErr, authorIdNum, authorSlug, loadA, loadAStatus,
   };
 }
