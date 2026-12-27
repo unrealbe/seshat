@@ -66,6 +66,70 @@ async def status(author_id: int, slug: Optional[str] = None) -> dict:
         await db.close()
 
 
+async def reconcile_hidden_books(db, roster, book_ids: list[int]) -> dict[str, int]:
+    """Reconcile books hidden by author/series list switches.
+
+    A book is visible only when its series is enabled and at least one
+    contributor remains scan-eligible. This makes the two switches
+    independent regardless of which one is restored first. User hides
+    and other filter reasons are never passed to or overwritten by this
+    helper.
+    """
+    if not book_ids:
+        return {"shown": 0, "kept_hidden": 0}
+
+    placeholders = ",".join("?" * len(book_ids))
+    rows = await (await db.execute(
+        f"SELECT b.id, COALESCE(s.list_missing, 1) AS series_list_missing, "
+        "a.id AS author_id, a.name AS author_name "
+        "FROM books b LEFT JOIN series s ON s.id = b.series_id "
+        "LEFT JOIN book_authors ba ON ba.book_id = b.id "
+        "LEFT JOIN authors a ON a.id = ba.author_id "
+        f"WHERE b.id IN ({placeholders})",
+        book_ids,
+    )).fetchall()
+
+    states: dict[int, dict] = {}
+    for row in rows:
+        book_id = int(row["id"])
+        state = states.setdefault(book_id, {
+            "series_on": bool(row["series_list_missing"]),
+            "eligible_author": False,
+        })
+        if row["author_id"] is not None and roster.is_scan_eligible(
+            row["author_name"] or "", int(row["author_id"]),
+        ):
+            state["eligible_author"] = True
+
+    shown = 0
+    kept_hidden = 0
+    for book_id, state in states.items():
+        if not state["series_on"]:
+            reason = "series_off"
+        elif not state["eligible_author"]:
+            reason = filters.AUTHOR_OFF
+        else:
+            reason = None
+
+        if reason is None:
+            cur = await db.execute(
+                "UPDATE books SET hidden = 0, hidden_reason = NULL "
+                "WHERE id = ? AND hidden_reason IN (?, ?)",
+                (book_id, "series_off", filters.AUTHOR_OFF),
+            )
+            shown += max(cur.rowcount or 0, 0)
+        else:
+            cur = await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = ? "
+                "WHERE id = ? AND hidden_reason IN (?, ?)",
+                (reason, book_id, "series_off", filters.AUTHOR_OFF),
+            )
+            if cur.rowcount:
+                kept_hidden += 1
+
+    return {"shown": shown, "kept_hidden": kept_hidden}
+
+
 async def set_list_missing(author_id: int, on: bool, slug: Optional[str] = None) -> dict:
     """Turn the switch on or off; returns {on, hidden | shown}."""
     from app.discovery import roster as roster_mod
@@ -88,12 +152,13 @@ async def set_list_missing(author_id: int, on: bool, slug: Optional[str] = None)
                 "WHERE ba.author_id = ? AND b.hidden_reason = ?",
                 (author_id, filters.AUTHOR_OFF),
             )).fetchall()]
-            if ids:
-                ph = ",".join("?" * len(ids))
-                await db.execute(
-                    f"UPDATE books SET hidden = 0, hidden_reason = NULL WHERE id IN ({ph})", ids,
-                )
-            result = {"found": True, "on": True, "shown": len(ids)}
+            visibility = await reconcile_hidden_books(db, roster, ids)
+            result = {
+                "found": True,
+                "on": True,
+                "shown": visibility["shown"],
+                "kept_hidden": visibility["kept_hidden"],
+            }
         else:
             ids = await _books_hidden_if_off(db, roster, author_id)
             if ids:

@@ -75,10 +75,12 @@ async def _seed(author_name: str, series_name: str, titles_hidden: list[tuple[st
 
 @pytest.fixture
 async def client(discovery_db):
-    from app.discovery.routers.authors import router
+    from app.discovery.routers.authors import router as authors_router
+    from app.discovery.routers.series import router as series_router
 
     app = FastAPI()
-    app.include_router(router)
+    app.include_router(authors_router)
+    app.include_router(series_router)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:
@@ -142,6 +144,80 @@ async def test_series_hidden_by_its_missing_switch_remains_available_to_restore(
     assert series[0]["name"] == "Mercy Temple"
     assert series[0]["list_missing"] == 0
     assert series[0]["book_count"] == 0
+    assert series[0]["not_listed"] is True
+
+    from app.discovery.routers.authors import _stats_for_author_block
+    stats = _stats_for_author_block({"standalone_books": [], "series": series})
+    assert stats["series_names"] == set()
+    assert stats["total"] == 0
+
+
+async def test_series_restore_does_not_override_hidden_author(client):
+    """Restoring a series must retain author_off when its only author is off."""
+    from app.discovery.database import get_db
+
+    aid = await _seed("Hidden Author", "Hidden Series", [("Book 1", 1)])
+    db = await get_db()
+    try:
+        sid = (await (await db.execute(
+            "SELECT id FROM series WHERE name='Hidden Series'"
+        )).fetchone())[0]
+        await db.execute("UPDATE authors SET list_missing=0 WHERE id=?", (aid,))
+        await db.execute("UPDATE series SET list_missing=0 WHERE id=?", (sid,))
+        await db.execute(
+            "UPDATE books SET hidden=1, hidden_reason='series_off' WHERE series_id=?",
+            (sid,),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    r = await client.put(f"/api/discovery/series/{sid}/list-missing", json={"on": True})
+    assert r.status_code == 200
+    assert r.json()["shown"] == 0
+    db = await get_db()
+    try:
+        book = await (await db.execute(
+            "SELECT hidden, hidden_reason FROM books WHERE series_id=?", (sid,),
+        )).fetchone()
+        assert book["hidden"] == 1
+        assert book["hidden_reason"] == "author_off"
+    finally:
+        await db.close()
+
+
+async def test_author_restore_does_not_override_hidden_series(client):
+    """Restoring an author must retain series_off while that series is disabled."""
+    from app.discovery.database import get_db
+
+    aid = await _seed("Hidden Author", "Hidden Series", [("Book 1", 1)])
+    db = await get_db()
+    try:
+        sid = (await (await db.execute(
+            "SELECT id FROM series WHERE name='Hidden Series'"
+        )).fetchone())[0]
+        await db.execute("UPDATE authors SET list_missing=0 WHERE id=?", (aid,))
+        await db.execute("UPDATE series SET list_missing=0 WHERE id=?", (sid,))
+        await db.execute(
+            "UPDATE books SET hidden=1, hidden_reason='author_off' WHERE series_id=?",
+            (sid,),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    r = await client.put(f"/api/discovery/authors/{aid}/list-missing", json={"on": True})
+    assert r.status_code == 200
+    assert r.json()["shown"] == 0
+    db = await get_db()
+    try:
+        book = await (await db.execute(
+            "SELECT hidden, hidden_reason FROM books WHERE series_id=?", (sid,),
+        )).fetchone()
+        assert book["hidden"] == 1
+        assert book["hidden_reason"] == "series_off"
+    finally:
+        await db.close()
 
 
 async def test_series_with_one_visible_book_still_appears(client):

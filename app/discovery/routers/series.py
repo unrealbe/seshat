@@ -289,13 +289,22 @@ async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | 
             "UPDATE series SET list_missing = ? WHERE id = ?", (1 if on else 0, sid),
         )
         if on:
-            cur = await db.execute(
-                "UPDATE books SET hidden = 0, hidden_reason = NULL "
-                "WHERE series_id = ? AND hidden_reason = ?",
-                (sid, "series_off"),
-            )
-            changed = cur.rowcount or 0
-            result = {"found": True, "on": True, "shown": changed}
+            from app.discovery import list_missing, roster as roster_mod
+            ids = [
+                int(r[0]) for r in await (await db.execute(
+                    "SELECT id FROM books WHERE series_id = ? AND hidden_reason = ?",
+                    (sid, "series_off"),
+                )).fetchall()
+            ]
+            roster = await roster_mod.load_roster(db, slug)
+            visibility = await list_missing.reconcile_hidden_books(db, roster, ids)
+            changed = visibility["shown"] + visibility["kept_hidden"]
+            result = {
+                "found": True,
+                "on": True,
+                "shown": visibility["shown"],
+                "kept_hidden": visibility["kept_hidden"],
+            }
         else:
             cur = await db.execute(
                 "UPDATE books SET hidden = 1, hidden_reason = ? "

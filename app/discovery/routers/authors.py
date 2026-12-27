@@ -347,6 +347,9 @@ async def _author_detail_for_slug(slug: str, aid: int) -> Optional[dict]:
         series_list: list[dict] = []
         for s in series_rows:
             sd = dict(s)
+            sd["not_listed"] = bool(
+                not sd["list_missing"] and sd["series_linked_count"] == 0
+            )
             sd["is_owner"] = bool(
                 sd["series_linked_count"] > 0
                 and sd["author_visible_count"] == sd["series_linked_count"]
@@ -663,16 +666,19 @@ def _stats_for_author_block(block: dict[str, Any]) -> dict[str, Any]:
     ser = block.get("series") or []
     sa_owned = sum(1 for b in sa if (b.get("owned") or 0) == 1)
     sa_total = len(sa)
-    ser_owned = sum(int(s.get("owned_count") or 0) for s in ser)
+    # A fully excluded series remains on the detail page as a restore
+    # affordance, but it is not part of the author's listed-series totals.
+    listed_ser = [s for s in ser if not s.get("not_listed")]
+    ser_owned = sum(int(s.get("owned_count") or 0) for s in listed_ser)
     ser_total = sum(
         int(s.get("author_book_count") if s.get("author_book_count") is not None else (s.get("book_count") or 0))
-        for s in ser
+        for s in listed_ser
     )
     return {
         "owned": sa_owned + ser_owned,
         "total": sa_total + ser_total,
         "series_names": {
-            str(s.get("name") or "") for s in ser if s.get("name")
+            str(s.get("name") or "") for s in listed_ser if s.get("name")
         },
     }
 
