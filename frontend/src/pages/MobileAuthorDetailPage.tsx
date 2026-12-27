@@ -806,7 +806,7 @@ export default function MobileAuthorDetailPage({
       <SourceBreakdownPanel
         authorId={authorIdNum}
         slug={authorSlug || a.active_library_slug}
-        onChanged={() => loadA()}
+        onChanged={async () => (await loadAStatus()) !== "failed"}
       />
 
       {/* Bio */}
