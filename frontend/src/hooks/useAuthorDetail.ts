@@ -40,6 +40,8 @@ export interface UseAuthorDetail {
   authorSlug: string | null;
   /** Reload the detail; pass an AbortSignal to cancel an in-flight load. */
   loadA: (signal?: AbortSignal, background?: boolean) => Promise<boolean>;
+  /** Distinguishes a real failure from a newer request superseding this refresh. */
+  loadAStatus: (signal?: AbortSignal, background?: boolean) => Promise<"loaded" | "failed" | "superseded" | "aborted">;
 }
 
 export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
@@ -54,38 +56,37 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   // win in the interval before the next effect starts.
   activeKeyRef.current = `${authorIdNum}:${authorSlug ?? ""}`;
 
-  const loadA = useCallback(
-    (signal?: AbortSignal, background = false) => {
-      const requestKey = `${authorIdNum}:${authorSlug ?? ""}`;
-      // A late callback from an unmounted/previous author must not
-      // supersede the active author's in-flight request.
-      if (activeKeyRef.current !== requestKey) return Promise.resolve(false);
+  const loadAStatus = useCallback(
+    (signal?: AbortSignal, background = false): Promise<"loaded" | "failed" | "superseded" | "aborted"> => {
+      const requestKey = String(authorIdNum) + ":" + (authorSlug ?? "");
+      if (activeKeyRef.current !== requestKey) return Promise.resolve("superseded");
       const requestId = ++requestIdRef.current;
       if (!background) setLd(true);
-      // v2.20.0 — `loadAuthorDetailViaPerson` resolves the author's
-      // canonical person_id and fetches /discovery/persons/{person_id}
-      // for the unified cross-library view, adapting the response to
-      // the existing AuthorDetail shape. Falls back to the legacy
-      // /authors/{aid} response when the row isn't yet linked.
       return loadAuthorDetailViaPerson(authorIdNum, authorSlug, signal)
         .then((d) => {
-          if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return false;
+          if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return "superseded";
           setA(d);
           setSnapshotKey(requestKey);
           setLoadErrState(null);
           setLd(false);
-          return true;
+          return "loaded";
         })
         .catch((e) => {
-          if (api.isAbort(e)) return false;
-          if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return false;
+          if (api.isAbort(e)) return "aborted";
+          if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return "superseded";
           console.error(e);
           setLoadErrState({ key: requestKey, error: (e as Error).message || String(e) });
           setLd(false);
-          return false;
+          return "failed";
         });
     },
     [authorIdNum, authorSlug],
+  );
+
+  const loadA = useCallback(
+    (signal?: AbortSignal, background = false) =>
+      loadAStatus(signal, background).then((result) => result === "loaded"),
+    [loadAStatus],
   );
 
   useEffect(() => {
