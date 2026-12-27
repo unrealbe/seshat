@@ -58,8 +58,10 @@ export function useAuthorBulkActions({
     if (previousOwnerKey.current !== ownerKey) {
       previousOwnerKey.current = ownerKey;
       setSeriesBooks({});
+      clearSel();
+      setSelMode(false);
     }
-  }, [ownerKey]);
+  }, [ownerKey, clearSel, setSelMode]);
 
   const onBooksLoaded = useCallback((key: string, books: Book[]) => {
     setSeriesBooks((p) => ({ ...p, [key]: books }));
