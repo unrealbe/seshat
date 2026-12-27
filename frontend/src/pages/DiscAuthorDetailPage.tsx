@@ -33,6 +33,7 @@ import { useAuthorScans } from "../hooks/useAuthorScans";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
 import { useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
+import { bookSelectionKey } from "../lib/bookSelection";
 import { usePenNames } from "../hooks/usePenNames";
 import { useBookSidebar } from "../hooks/useBookSidebar";
 import { useMamEnabled } from "../hooks/useMamEnabled";
@@ -73,10 +74,10 @@ interface SectionSharedProps {
   // `right` slot, so each section needs to know which of its books
   // are already in the parent's selection set.
   selMode?: boolean;
-  sel?: Set<number>;
-  onToggleSel?: (id: number) => void;
-  onSelectMany?: (ids: number[]) => void;
-  onDeselectMany?: (ids: number[]) => void;
+  sel?: Set<string>;
+  onToggleSel?: (key: string) => void;
+  onSelectMany?: (keys: string[]) => void;
+  onDeselectMany?: (keys: string[]) => void;
 }
 
 interface ISProps extends SectionSharedProps {
@@ -270,7 +271,7 @@ function IS({
   // series are selected we treat the toggle as "select all"; clicking
   // again deselects the whole set. Computed from the loaded books, so
   // the button is only useful once the fetch resolves.
-  const allBookIds = bks ? bks.map((b) => b.id) : [];
+  const allBookIds = bks ? bks.map((b) => bookSelectionKey(librarySlug, b.id)) : [];
   const selectedHere = sel
     ? allBookIds.filter((id) => sel.has(id)).length
     : 0;
@@ -337,6 +338,7 @@ function IS({
               onAuthorClick={onAuthorClick}
               selMode={selMode}
               sel={sel}
+              selectionLibrarySlug={librarySlug}
               onToggleSel={onToggleSel}
             />
           ) : (
@@ -413,6 +415,7 @@ function IS({
 // ─── Standalone Section ─────────────────────────────────────
 interface SAProps extends SectionSharedProps {
   books: Book[];
+  librarySlug?: string | null;
   // v3.0.0 Phase 7 — nav for clickable co-author byline names.
   onNav: NavFn;
 }
@@ -423,6 +426,7 @@ function SA({
   onAction,
   onBookClick,
   collapsed,
+  librarySlug,
   selMode,
   sel,
   onToggleSel,
@@ -433,7 +437,7 @@ function SA({
   const t = useTheme();
   const onAuthorClick = (aid: number, slug?: string | null) =>
     onNav("disc-author-detail", slug ? `${slug}:${aid}` : aid);
-  const ids = books.map((b) => b.id);
+  const ids = books.map((b) => bookSelectionKey(librarySlug || b.library_slug, b.id));
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
   const quickPick = selMode ? (
@@ -475,6 +479,7 @@ function SA({
           onAuthorClick={onAuthorClick}
           selMode={selMode}
           sel={sel}
+          selectionLibrarySlug={librarySlug}
           onToggleSel={onToggleSel}
         />
       ) : (
@@ -1588,10 +1593,10 @@ function PerLibraryBlocks({
   rk: number;
   t: Theme;
   selMode: boolean;
-  sel: Set<number>;
-  onToggleSel: (id: number) => void;
-  onSelectMany: (ids: number[]) => void;
-  onDeselectMany: (ids: number[]) => void;
+  sel: Set<string>;
+  onToggleSel: (key: string) => void;
+  onSelectMany: (keys: string[]) => void;
+  onDeselectMany: (keys: string[]) => void;
   onBooksLoaded: (key: string, books: Book[]) => void;
   onNav: NavFn;
   onListMissingChanged: () => void | boolean | Promise<void | boolean>;
@@ -1823,6 +1828,7 @@ function PerLibraryBlocks({
             {standalone.length > 0 && (
               <SA
                 books={standalone}
+                librarySlug={block.slug}
                 vm={vm}
                 onAction={onAction}
                 onBookClick={toggleSb}
