@@ -9,7 +9,7 @@
 // by id collision). Series books are only known once their section has
 // loaded them: `onBooksLoaded` caches them, for Select all and the
 // split.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, slugQuery } from "../api";
 import { toast } from "../lib/toast";
 import type { AuthorDetail } from "../lib/authorDetail";
@@ -47,6 +47,19 @@ export function useAuthorBulkActions({
   // Books the lazy series sections loaded, keyed
   // "{librarySlug || 'active'}:{series.id}".
   const [seriesBooks, setSeriesBooks] = useState<Record<string, Book[]>>({});
+
+  // The hook survives author navigation. Never carry lazy-loaded books from
+  // the previous author into Select all or bulk-action slug resolution.
+  const ownerKey = a
+    ? String(a.person_id ?? "") + ":" + String(a.active_library_slug ?? "") + ":" + String(a.id)
+    : "";
+  const previousOwnerKey = useRef(ownerKey);
+  useEffect(() => {
+    if (previousOwnerKey.current !== ownerKey) {
+      previousOwnerKey.current = ownerKey;
+      setSeriesBooks({});
+    }
+  }, [ownerKey]);
 
   const onBooksLoaded = useCallback((key: string, books: Book[]) => {
     setSeriesBooks((p) => ({ ...p, [key]: books }));
