@@ -80,8 +80,8 @@ export function useAuthorBulkActions({
       });
     }
     Object.entries(seriesBooks).forEach(([key, books]) => {
-      const prefix = key.split(":", 1)[0];
-      const slug = prefix === "active" ? activeSlug : decodeURIComponent(prefix);
+      const prefix = key.slice(0, key.lastIndexOf(":"));
+      const slug = prefix === "active" ? activeSlug : prefix;
       books.forEach((b) => ids.add(bookSelectionKey(slug, b.id)));
     });
     return [...ids];
