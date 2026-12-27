@@ -10,7 +10,7 @@ export function parseBookSelectionKey(key: string): { librarySlug: string; bookI
   const separator = key.lastIndexOf(":");
   if (separator <= 0) return null;
   const rawBookId = key.slice(separator + 1);
-  if (!/^\\d+$/.test(rawBookId)) return null;
+  if (!/^\d+$/.test(rawBookId)) return null;
   const bookId = Number(rawBookId);
   if (!Number.isSafeInteger(bookId)) return null;
   try {
