@@ -521,12 +521,12 @@ export default function MobileBooksPage({
                   showAuthor={showAuthor}
                   showMamLink={mamOn}
                   selMode={selMode}
-              onAuthorClick={onNav
-                ? (authorId, librarySlug) => onNav(
-                    "disc-author-detail",
-                    librarySlug ? `${librarySlug}:${authorId}` : authorId,
-                  )
-                : undefined}
+                  onAuthorClick={onNav
+                    ? (authorId, librarySlug) => onNav(
+                        "disc-author-detail",
+                        librarySlug ? `${librarySlug}:${authorId}` : authorId,
+                      )
+                    : undefined}
                 />
               </div>
             </div>
