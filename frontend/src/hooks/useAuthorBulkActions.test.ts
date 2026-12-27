@@ -5,7 +5,10 @@ import type { AuthorDetail } from "../lib/authorDetail";
 import type { Book } from "../types";
 import { api } from "../api";
 
-vi.mock("../api", () => ({ api: { post: vi.fn() } }));
+vi.mock("../api", () => ({
+  api: { post: vi.fn() },
+  slugQuery: (slug?: string | null) => slug ? `?slug=${encodeURIComponent(slug)}` : "",
+}));
 vi.mock("../lib/toast", () => ({ toast: { success: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 const mockPost = vi.mocked(api.post);
 
@@ -84,20 +87,25 @@ describe("useAuthorBulkActions bulk requests", () => {
       clearSel, setSelMode, loadA,
     }));
 
-    await act(async () => { await result.current.act("hide"); });
+    try {
+      await act(async () => { await result.current.act("hide"); });
+  
+      expect(mockPost).toHaveBeenCalledTimes(2);
+      expect(mockPost).toHaveBeenCalledWith(
+        "/discovery/books/bulk-hide?slug=calibre-main",
+        { book_ids: [42] },
+      );
+      expect(mockPost).toHaveBeenCalledWith(
+        "/discovery/books/bulk-hide?slug=audiobooks",
+        { book_ids: [42] },
+      );
+      expect(clearSel).toHaveBeenCalled();
+      expect(setSelMode).toHaveBeenCalledWith(false);
+      expect(loadA).toHaveBeenCalled();
+  
+    } finally {
+      confirm.mockRestore();
+    }
 
-    expect(mockPost).toHaveBeenCalledTimes(2);
-    expect(mockPost).toHaveBeenCalledWith(
-      "/discovery/books/bulk-hide?slug=calibre-main",
-      { book_ids: [42] },
-    );
-    expect(mockPost).toHaveBeenCalledWith(
-      "/discovery/books/bulk-hide?slug=audiobooks",
-      { book_ids: [42] },
-    );
-    expect(clearSel).toHaveBeenCalled();
-    expect(setSelMode).toHaveBeenCalledWith(false);
-    expect(loadA).toHaveBeenCalled();
-    confirm.mockRestore();
   });
 });
