@@ -548,7 +548,7 @@ function DesktopAuthorDetailPage({
   // lazy IS sections so the page-level Select All can include them.
   const {
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
-  } = useBulkSelection();
+  } = useBulkSelection<string>();
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
     a, sel, clearSel, setSelMode, loadA, onDone: () => setRk((k) => k + 1),
   });
@@ -1820,7 +1820,6 @@ function PerLibraryBlocks({
                 librarySlug={block.slug}
                 selMode={selMode}
                 sel={sel}
-                selectionLibrarySlug={librarySlug}
                 onToggleSel={onToggleSel}
                 onSelectMany={onSelectMany}
                 onDeselectMany={onDeselectMany}
@@ -1835,12 +1834,12 @@ function PerLibraryBlocks({
                 books={standalone}
                 librarySlug={block.slug}
                 vm={vm}
+
                 onAction={onAction}
                 onBookClick={toggleSb}
                 collapsed={allCol}
                 selMode={selMode}
                 sel={sel}
-                selectionLibrarySlug={librarySlug}
                 onToggleSel={onToggleSel}
                 onSelectMany={onSelectMany}
                 onDeselectMany={onDeselectMany}
