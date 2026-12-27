@@ -15,7 +15,7 @@ describe("useAuthorBulkActions series cache", () => {
   it("clears lazy-loaded series books when the author changes", async () => {
     const { result, rerender } = renderHook(
       ({ a }) => useAuthorBulkActions({
-        a, sel: new Set<number>(), clearSel: vi.fn(),
+        a, sel: new Set<string>(), clearSel: vi.fn(),
         setSelMode: vi.fn(), loadA: vi.fn(),
       }),
       { initialProps: { a: author(11, "calibre-library") } },
@@ -24,7 +24,7 @@ describe("useAuthorBulkActions series cache", () => {
     act(() => {
       result.current.onBooksLoaded("calibre-library:42", [{ id: 7001 } as Book]);
     });
-    expect(result.current.allVisibleIds()).toEqual([7001]);
+    expect(result.current.allVisibleIds()).toEqual(["calibre-library:7001"]);
 
     rerender({ a: author(12, "calibre-library") });
     await waitFor(() => expect(result.current.allVisibleIds()).toEqual([]));
@@ -35,7 +35,7 @@ describe("useAuthorBulkActions series cache", () => {
     const setSelMode = vi.fn();
     const { rerender } = renderHook(
       ({ a }) => useAuthorBulkActions({
-        a, sel: new Set<number>(), clearSel, setSelMode, loadA: vi.fn(),
+        a, sel: new Set<string>(), clearSel, setSelMode, loadA: vi.fn(),
       }),
       { initialProps: { a: author(11, "calibre-library") } },
     );
@@ -50,7 +50,7 @@ describe("useAuthorBulkActions series cache", () => {
   it("keeps the cache when the same author's detail is refreshed", async () => {
     const { result, rerender } = renderHook(
       ({ a }) => useAuthorBulkActions({
-        a, sel: new Set<number>(), clearSel: vi.fn(),
+        a, sel: new Set<string>(), clearSel: vi.fn(),
         setSelMode: vi.fn(), loadA: vi.fn(),
       }),
       { initialProps: { a: author(11, "calibre-library") } },
