@@ -686,7 +686,7 @@ function DesktopBooksPage({
                         `Stop listing missing books for "${selectedMissingAuthor.name}"? Existing missing books will move to Hidden and can be restored here.`,
                       )) return;
                       try {
-                        await toggleAuthorListMissing(selectedMissingAuthor.id, nextOn);
+                        await toggleAuthorListMissing(selectedMissingAuthor.id, nextOn, selectedMissingAuthor.library_slug);
                         setPg(1);
                         toast.success(nextOn ? "Author restored to Missing Books" : "Author hidden from Missing Books");
                       } catch (e) {
