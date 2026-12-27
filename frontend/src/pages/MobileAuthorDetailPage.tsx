@@ -88,7 +88,8 @@ function MobileSeriesSection({
   // v3.0.0 Phase 7 (ADR-0011) — owner sees the full series; an incidental
   // guest sees only their own entries (own-entries fetch) + an "N of M"
   // subtitle. `is_owner` undefined → owner (pre-Phase-7 behavior).
-  const isOwner = series.is_owner ?? true;
+  // A fully excluded series is retained only as a restore affordance, not a guest view.
+  const isOwner = series.not_listed ? true : (series.is_owner ?? true);
   const previousOwnerRef = useRef(isOwner);
   // A non-zero revision on mount is the initial snapshot, not a refresh event.
   const previousBooksRevisionRef = useRef(booksRevision);
