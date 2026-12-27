@@ -166,7 +166,9 @@ async def set_list_missing(author_id: int, on: bool, slug: Optional[str] = None)
         await db.execute(
             "UPDATE authors SET list_missing = ? WHERE id = ?", (1 if on else 0, author_id),
         )
-        await db.commit()
+        # Keep the switch mutation and visibility reconciliation in one
+        # SQLite write transaction. Concurrent author/series toggles then
+        # serialize instead of reconciling against a stale intermediate state.
         roster_mod.invalidate(slug)
         roster = await roster_mod.load_roster(db, slug, force=True)
         if on:
