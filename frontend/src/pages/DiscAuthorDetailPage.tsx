@@ -148,7 +148,8 @@ function IS({
   const isCoauthored =
     series.author_mode === "multi_author" || !!series.multi_author;
   const showByline = !isOwner || isCoauthored;
-  const onAuthorClick = (aid: number) => onNav("disc-author-detail", aid);
+  const onAuthorClick = (aid: number, slug?: string | null) =>
+    onNav("disc-author-detail", slug ? `${slug}:${aid}` : aid);
 
   const load = (force = false) => {
     if (bks && !force) return;
@@ -430,7 +431,8 @@ function SA({
   onNav,
 }: SAProps) {
   const t = useTheme();
-  const onAuthorClick = (aid: number) => onNav("disc-author-detail", aid);
+  const onAuthorClick = (aid: number, slug?: string | null) =>
+    onNav("disc-author-detail", slug ? `${slug}:${aid}` : aid);
   const ids = books.map((b) => b.id);
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
