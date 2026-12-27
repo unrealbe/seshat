@@ -73,7 +73,7 @@ describe("useAuthorBulkActions bulk requests", () => {
   it("sends identical book IDs to separate library-scoped requests", async () => {
     mockPost.mockReset();
     mockPost.mockResolvedValue({ count: 1 });
-    vi.stubGlobal("confirm", vi.fn(() => true));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const clearSel = vi.fn();
     const setSelMode = vi.fn();
     const loadA = vi.fn();
@@ -98,6 +98,6 @@ describe("useAuthorBulkActions bulk requests", () => {
     expect(clearSel).toHaveBeenCalled();
     expect(setSelMode).toHaveBeenCalledWith(false);
     expect(loadA).toHaveBeenCalled();
-    vi.unstubAllGlobals();
+    confirm.mockRestore();
   });
 });
