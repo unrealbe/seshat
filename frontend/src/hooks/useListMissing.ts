@@ -40,7 +40,7 @@ export function useListMissing({
           return true;
         })
         .catch((e) => {
-          if (api.isAbort(e)) return;
+          if (api.isAbort(e)) return true;
           setErr((e as Error).message || String(e));
           return false;
         });
