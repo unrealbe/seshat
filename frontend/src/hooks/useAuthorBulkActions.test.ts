@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { useAuthorBulkActions } from "./useAuthorBulkActions";
 import type { AuthorDetail } from "../lib/authorDetail";
 import type { Book } from "../types";
+import { api } from "../api";
+
+vi.mock("../api", () => ({ api: { post: vi.fn() } }));
+vi.mock("../lib/toast", () => ({ toast: { success: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+const mockPost = vi.mocked(api.post);
 
 const author = (id: number, slug: string) => ({
   id,
@@ -61,5 +66,38 @@ describe("useAuthorBulkActions series cache", () => {
     });
     rerender({ a: { ...author(11, "calibre-library") } });
     await waitFor(() => expect(result.current.allVisibleIds()).toEqual(["calibre-library:7001"]));
+  });
+});
+
+describe("useAuthorBulkActions bulk requests", () => {
+  it("sends identical book IDs to separate library-scoped requests", async () => {
+    mockPost.mockReset();
+    mockPost.mockResolvedValue({ count: 1 });
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const clearSel = vi.fn();
+    const setSelMode = vi.fn();
+    const loadA = vi.fn();
+    const selection = new Set(["calibre-main:42", "audiobooks:42"]);
+
+    const { result } = renderHook(() => useAuthorBulkActions({
+      a: author(11, "calibre-main"), sel: selection,
+      clearSel, setSelMode, loadA,
+    }));
+
+    await act(async () => { await result.current.act("hide"); });
+
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(mockPost).toHaveBeenCalledWith(
+      "/discovery/books/bulk-hide?slug=calibre-main",
+      { book_ids: [42] },
+    );
+    expect(mockPost).toHaveBeenCalledWith(
+      "/discovery/books/bulk-hide?slug=audiobooks",
+      { book_ids: [42] },
+    );
+    expect(clearSel).toHaveBeenCalled();
+    expect(setSelMode).toHaveBeenCalledWith(false);
+    expect(loadA).toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });
