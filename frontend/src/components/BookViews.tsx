@@ -89,41 +89,28 @@ function renderByline(
   tg: string,
   onAuthorClick?: (authorId: number, librarySlug?: string | null) => void,
 ) {
-  const linkName = (name: string, authorId?: number | null) =>
-    onAuthorClick && authorId != null ? (
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onAuthorClick(authorId, book.library_slug);
-        }}
-        style={{
-          padding: 0, border: 0, background: "transparent", color: "inherit",
-          font: "inherit", cursor: "pointer", textDecoration: "underline",
-          textDecorationStyle: "dotted", textUnderlineOffset: 2,
-        }}
-      >
-        {name}
-      </button>
-    ) : name;
-
   const contribs = book.contributors;
-  if (!contribs || contribs.length === 0) {
-    return book.author_name ? linkName(book.author_name, book.author_id) : null;
-  }
+  if (!contribs || contribs.length === 0) return book.author_name || null;
   const shown = contribs.slice(0, 2);
   const extra = contribs.length - shown.length;
   const all = contribs.map((c) => c.name).join(", ");
   return (
-    <span
-      style={{ display: "inline-flex", minWidth: 0, maxWidth: "100%", verticalAlign: "bottom" }}
-      title={extra > 0 ? all : undefined}
-    >
+    <span style={{ display: "inline-flex", minWidth: 0, maxWidth: "100%", verticalAlign: "bottom" }} title={extra > 0 ? all : undefined}>
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
         {shown.map((c, i) => (
           <span key={c.author_id}>
             {i > 0 ? ", " : ""}
-            {linkName(c.name, c.author_id)}
+            {onAuthorClick ? (
+              <span
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onAuthorClick(c.author_id, book.library_slug);
+                }}
+                style={{ cursor: "pointer", textDecoration: "underline", textDecorationStyle: "dotted", textUnderlineOffset: 2 }}
+              >
+                {c.name}
+              </span>
+            ) : c.name}
           </span>
         ))}
       </span>
