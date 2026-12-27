@@ -55,8 +55,6 @@ describe("useListMissing (D6 / F18, G200)", () => {
     renderHook(() => useListMissing({ ...opts, authorId: undefined }));
     expect(mockGet).not.toHaveBeenCalled();
   });
-});
-
 
   it("warns when the switch saves but the status refresh fails", async () => {
     const warning = vi.spyOn(toast, "warn");
@@ -83,3 +81,4 @@ describe("useListMissing (D6 / F18, G200)", () => {
     await waitFor(() => expect(result.current.st?.missing).toBe(2));
     expect(mockGet).toHaveBeenCalledTimes(2);
   });
+});
