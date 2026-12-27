@@ -794,3 +794,106 @@ async def test_global_stats_sums_primary_plus_cross_library(
     assert gs["series_count"] == 2
 
     disco_db.set_active_library(None)
+
+
+async def test_author_off_then_on_restores_unowned_non_roster_author_books(client):
+    """The author switch is reversible even when the author owns nothing."""
+    from app.discovery.database import get_db
+
+    aid = await _seed("Unowned Non-Roster", "First Series", [("Missing 1", 0), ("Missing 2", 0)])
+    off = await client.put(f"/api/discovery/authors/{aid}/list-missing", json={"on": False})
+    assert off.status_code == 200
+    assert off.json()["hidden"] == 2
+
+    on = await client.put(f"/api/discovery/authors/{aid}/list-missing", json={"on": True})
+    assert on.status_code == 200
+    assert on.json()["shown"] == 2
+
+    db = await get_db()
+    try:
+        rows = await (await db.execute(
+            "SELECT hidden, hidden_reason FROM books ORDER BY id"
+        )).fetchall()
+        assert [(r["hidden"], r["hidden_reason"]) for r in rows] == [(0, None), (0, None)]
+    finally:
+        await db.close()
+
+
+async def test_series_off_then_on_restores_unowned_non_roster_author_books(client):
+    """The series switch is reversible even when its author is not scan-eligible."""
+    from app.discovery.database import get_db
+
+    aid = await _seed("Unowned Series Author", "Reversible Series", [("Missing 1", 0), ("Missing 2", 0)])
+    db = await get_db()
+    try:
+        sid = (await (await db.execute(
+            "SELECT id FROM series WHERE name='Reversible Series'"
+        )).fetchone())[0]
+    finally:
+        await db.close()
+
+    off = await client.put(f"/api/discovery/series/{sid}/list-missing", json={"on": False})
+    assert off.status_code == 200
+    assert off.json()["hidden"] == 2
+
+    on = await client.put(f"/api/discovery/series/{sid}/list-missing", json={"on": True})
+    assert on.status_code == 200
+    assert on.json()["shown"] == 2
+
+    db = await get_db()
+    try:
+        rows = await (await db.execute(
+            "SELECT hidden, hidden_reason FROM books ORDER BY id"
+        )).fetchall()
+        assert [(r["hidden"], r["hidden_reason"]) for r in rows] == [(0, None), (0, None)]
+    finally:
+        await db.close()
+
+
+async def test_restore_clears_switch_reason_from_book_acquired_while_series_hidden(client):
+    """A Calibre-acquired book must not be re-hidden by later switch reconciliation."""
+    from app.discovery.database import get_db
+
+    aid = await _seed("Acquired Author", "Acquired Series", [("Acquired Book", 0)])
+    db = await get_db()
+    try:
+        sid = (await (await db.execute(
+            "SELECT id FROM series WHERE name='Acquired Series'"
+        )).fetchone())[0]
+    finally:
+        await db.close()
+
+    # First disable the series, then disable the author.
+    assert (await client.put(
+        f"/api/discovery/series/{sid}/list-missing", json={"on": False}
+    )).status_code == 200
+    assert (await client.put(
+        f"/api/discovery/authors/{aid}/list-missing", json={"on": False}
+    )).status_code == 200
+
+    # Model the Calibre merge path: it marks the discovery row owned and
+    # clears hidden, but a legacy/stale switch reason may still be present.
+    db = await get_db()
+    try:
+        await db.execute(
+            "UPDATE books SET owned=1, hidden=0, hidden_reason='series_off' "
+            "WHERE title='Acquired Book'"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    restored = await client.put(
+        f"/api/discovery/series/{sid}/list-missing", json={"on": True}
+    )
+    assert restored.status_code == 200
+    db = await get_db()
+    try:
+        book = await (await db.execute(
+            "SELECT owned, hidden, hidden_reason FROM books WHERE title='Acquired Book'"
+        )).fetchone()
+        assert book["owned"] == 1
+        assert book["hidden"] == 0
+        assert book["hidden_reason"] is None
+    finally:
+        await db.close()
