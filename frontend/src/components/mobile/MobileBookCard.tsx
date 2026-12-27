@@ -185,19 +185,30 @@ export function MobileBookCard({
           )}
         </div>
 
-        {/* Author byline; clicking a name opens its library-scoped author detail. */}
+        {/* Author byline. Only Missing Books passes onAuthorClick; other pages retain their original plain-text markup. */}
         {showAuthor && (book.contributors?.length || book.author_name) && (
           <div
             style={{
-              fontSize: s.type.caption, color: t.td, overflow: "hidden",
-              textOverflow: "ellipsis", whiteSpace: "nowrap",
+              fontSize: s.type.caption,
+              color: t.td,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
             }}
           >
-            {book.contributors && book.contributors.length > 0
-              ? book.contributors.slice(0, 2).map((contributor, index) => (
-                  <span key={contributor.author_id}>
-                    {index > 0 ? ", " : ""}
-                    {onAuthorClick ? (
+            {!onAuthorClick
+              ? book.contributors && book.contributors.length > 0
+                ? (() => {
+                    const c = book.contributors!;
+                    const shown = c.slice(0, 2).map((x) => x.name).join(", ");
+                    const extra = c.length - Math.min(2, c.length);
+                    return extra > 0 ? `${shown} +${extra} more` : shown;
+                  })()
+                : book.author_name
+              : book.contributors && book.contributors.length > 0
+                ? book.contributors.slice(0, 2).map((contributor, index) => (
+                    <span key={contributor.author_id}>
+                      {index > 0 ? ", " : ""}
                       <button
                         type="button"
                         onClick={(event) => {
@@ -212,28 +223,24 @@ export function MobileBookCard({
                       >
                         {contributor.name}
                       </button>
-                    ) : contributor.name}
-                  </span>
-                ))
-              : onAuthorClick && book.author_id != null ? (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onAuthorClick(book.author_id!, book.library_slug);
-                    }}
-                    style={{
-                      padding: 0, border: 0, background: "transparent",
-                      color: "inherit", font: "inherit", cursor: "pointer",
-                      textDecoration: "underline", textDecorationStyle: "dotted",
-                    }}
-                  >
-                    {book.author_name}
-                  </button>
-                ) : book.author_name}
-            {book.contributors && book.contributors.length > 2
-              ? ` +${book.contributors.length - 2} more`
-              : ""}
+                    </span>
+                  ))
+                : book.author_id != null ? (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onAuthorClick(book.author_id!, book.library_slug);
+                      }}
+                      style={{
+                        padding: 0, border: 0, background: "transparent",
+                        color: "inherit", font: "inherit", cursor: "pointer",
+                        textDecoration: "underline", textDecorationStyle: "dotted",
+                      }}
+                    >
+                      {book.author_name}
+                    </button>
+                  ) : book.author_name}
           </div>
         )}
 
