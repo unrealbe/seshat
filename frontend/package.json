@@ -32,6 +32,9 @@
   "overrides": {
     "postcss": "^8.5.12",
     "serialize-javascript": "^7.0.5",
-    "@babel/plugin-transform-runtime": "^7.29.0"
+    "@babel/plugin-transform-runtime": "^7.29.0",
+    "glob": {
+      "minimatch": "^11.0.10"
+    }
   }
 }
