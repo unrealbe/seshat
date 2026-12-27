@@ -22,6 +22,7 @@ import { ListSeriesMissingSwitch } from "../components/ListSeriesMissingSwitch";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
 import { useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
+import { bookSelectionKey } from "../lib/bookSelection";
 import { usePenNames } from "../hooks/usePenNames";
 import { useBookSidebar } from "../hooks/useBookSidebar";
 import { useMamEnabled } from "../hooks/useMamEnabled";
@@ -71,10 +72,10 @@ function MobileSeriesSection({
   onBookClick: (b: Book) => void;
   showMamLink: boolean;
   selMode?: boolean;
-  sel?: Set<number>;
-  onToggleSel?: (id: number) => void;
-  onSelectMany?: (ids: number[]) => void;
-  onDeselectMany?: (ids: number[]) => void;
+  sel?: Set<string>;
+  onToggleSel?: (key: string) => void;
+  onSelectMany?: (keys: string[]) => void;
+  onDeselectMany?: (keys: string[]) => void;
   onBooksLoaded?: (key: string, books: Book[]) => void;
   onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
   booksRevision?: number;
@@ -83,7 +84,7 @@ function MobileSeriesSection({
   const [bks, setBks] = useState<Book[] | null>(null);
   const [ld, setLd] = useState(false);
   const requestIdRef = useRef(0);
-  const lkey = `${librarySlug || "active"}:${series.id}`;
+  const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner sees the full series; an incidental
   // guest sees only their own entries (own-entries fetch) + an "N of M"
@@ -159,7 +160,7 @@ function MobileSeriesSection({
       ? `${owned}/${total}`
       : `${series.author_book_count ?? 0} of ${total}`;
 
-  const ids = bks ? bks.map((b) => b.id) : [];
+  const ids = bks ? bks.map((b) => bookSelectionKey(librarySlug, b.id)) : [];
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
   const quickPick =
@@ -257,7 +258,8 @@ function MobileSeriesSection({
             showMamLink={showMamLink}
             showAuthor={showByline}
             selMode={selMode}
-            selected={sel ? sel.has(b.id) : false}
+            selectionKey={bookSelectionKey(librarySlug, b.id)}
+            selected={sel ? sel.has(bookSelectionKey(librarySlug, b.id)) : false}
             onToggleSel={onToggleSel}
           />
         ))}
@@ -285,9 +287,9 @@ export default function MobileAuthorDetailPage({
   // sections start collapsed by default, so this matters more here).
   const {
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
-  } = useBulkSelection();
+  } = useBulkSelection<string>();
   const refreshAfterListMissingChange = useCallback(async () => {
-    // Membership changes invalidate page-wide numeric selections; clear
+    // Membership changes invalidate page-wide library-qualified selections; clear
     // them rather than risking a same-ID selection in another library.
     clearSel();
     const refreshResult = await loadAStatus(undefined, true);
@@ -393,7 +395,7 @@ export default function MobileAuthorDetailPage({
   const renderBlocks = (blocksToRender: typeof blocks) =>
     blocksToRender.map((block) => {
       const standalone = block.data.standalone_books || [];
-      const stIds = standalone.map((b) => b.id);
+      const stIds = standalone.map((b) => bookSelectionKey(block.slug, b.id));
       const stSelected = stIds.filter((id) => sel.has(id)).length;
       const stAllSelected = stIds.length > 0 && stSelected === stIds.length;
       const stQuickPick =
@@ -509,7 +511,8 @@ export default function MobileAuthorDetailPage({
                     onClick={() => setSb(b)}
                     showMamLink={mamOn}
                     selMode={selMode}
-                    selected={sel.has(b.id)}
+                    selectionKey={bookSelectionKey(block.slug, b.id)}
+                    selected={sel.has(bookSelectionKey(block.slug, b.id))}
                     onToggleSel={toggleSel}
                   />
                 ))}
