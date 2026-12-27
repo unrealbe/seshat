@@ -56,3 +56,30 @@ describe("useListMissing (D6 / F18, G200)", () => {
     expect(mockGet).not.toHaveBeenCalled();
   });
 });
+
+
+  it("warns when the switch saves but the status refresh fails", async () => {
+    const warning = vi.spyOn(toast, "warn");
+    mockGet.mockResolvedValueOnce({ on: true, missing: 4 }).mockRejectedValueOnce(new Error("refresh failed"));
+    mockPut.mockResolvedValue({ on: false, hidden: 4 });
+    const onChanged = vi.fn().mockResolvedValue(true);
+    const { result } = renderHook(() => useListMissing({ ...opts, onChanged }));
+    await waitFor(() => expect(result.current.st?.on).toBe(true));
+    await act(async () => { await result.current.toggle(); });
+    expect(warning).toHaveBeenCalledWith(
+      "Tom Clancy: setting saved, but the author details or switch count could not be refreshed. Reload the page to verify the latest state.",
+    );
+    warning.mockRestore();
+  });
+
+  it("reloads the switch count when an external series change increments refreshRevision", async () => {
+    mockGet.mockResolvedValueOnce({ on: true, missing: 4 }).mockResolvedValueOnce({ on: true, missing: 2 });
+    const { result, rerender } = renderHook(
+      ({ revision }) => useListMissing({ ...opts, refreshRevision: revision }),
+      { initialProps: { revision: 0 } },
+    );
+    await waitFor(() => expect(result.current.st?.missing).toBe(4));
+    rerender({ revision: 1 });
+    await waitFor(() => expect(result.current.st?.missing).toBe(2));
+    expect(mockGet).toHaveBeenCalledTimes(2);
+  });
