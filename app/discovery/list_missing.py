@@ -69,18 +69,23 @@ async def status(author_id: int, slug: Optional[str] = None) -> dict:
 async def reconcile_hidden_books(db, roster, book_ids: list[int]) -> dict[str, int]:
     """Reconcile books hidden by author/series list switches.
 
-    A book is visible only when its series is enabled and at least one
-    contributor remains scan-eligible. This makes the two switches
-    independent regardless of which one is restored first. User hides
-    and other filter reasons are never passed to or overwritten by this
-    helper.
+    A disabled series always keeps a missing book hidden. With the series
+    enabled, an author exclusion applies only when at least one linked
+    contributor has explicitly switched listing off AND no other linked
+    contributor is independently eligible for scans. Roster ineligibility
+    alone (for example an unowned, non-allow-listed author or "Various")
+    must never make restoring a switch impossible.
+
+    Owned books are never hidden by these switches. If a Calibre sync left
+    a stale switch reason on an owned book, clear that reason and unhide it.
+    Other/manual hide reasons are left untouched.
     """
     if not book_ids:
         return {"shown": 0, "kept_hidden": 0}
 
     placeholders = ",".join("?" * len(book_ids))
     rows = await (await db.execute(
-        f"SELECT b.id, COALESCE(s.list_missing, 1) AS series_list_missing, "
+        f"SELECT b.id, b.owned, COALESCE(s.list_missing, 1) AS series_list_missing, "
         "a.id AS author_id, a.name AS author_name "
         "FROM books b LEFT JOIN series s ON s.id = b.series_id "
         "LEFT JOIN book_authors ba ON ba.book_id = b.id "
@@ -93,20 +98,39 @@ async def reconcile_hidden_books(db, roster, book_ids: list[int]) -> dict[str, i
     for row in rows:
         book_id = int(row["id"])
         state = states.setdefault(book_id, {
+            "owned": bool(row["owned"]),
             "series_on": bool(row["series_list_missing"]),
+            "author_off": False,
             "eligible_author": False,
         })
-        if row["author_id"] is not None and roster.is_scan_eligible(
-            row["author_name"] or "", int(row["author_id"]),
-        ):
+        author_id = row["author_id"]
+        if author_id is None:
+            continue
+        author_id = int(author_id)
+        if author_id in roster.listing_off_ids:
+            state["author_off"] = True
+        elif roster.counts_for_scans(row["author_name"] or "", author_id):
+            # counts_for_scans deliberately excludes the listing switch;
+            # it also excludes placeholder credits and non-roster authors.
             state["eligible_author"] = True
 
     shown = 0
     kept_hidden = 0
     for book_id, state in states.items():
+        # A book acquired in Calibre must not remain hidden because of a
+        # stale author_off/series_off marker. Preserve manual/other hides.
+        if state["owned"]:
+            cur = await db.execute(
+                "UPDATE books SET hidden = 0, hidden_reason = NULL "
+                "WHERE id = ? AND hidden_reason IN (?, ?)",
+                (book_id, "series_off", filters.AUTHOR_OFF),
+            )
+            shown += max(cur.rowcount or 0, 0)
+            continue
+
         if not state["series_on"]:
             reason = "series_off"
-        elif not state["eligible_author"]:
+        elif state["author_off"] and not state["eligible_author"]:
             reason = filters.AUTHOR_OFF
         else:
             reason = None
@@ -121,14 +145,13 @@ async def reconcile_hidden_books(db, roster, book_ids: list[int]) -> dict[str, i
         else:
             cur = await db.execute(
                 "UPDATE books SET hidden = 1, hidden_reason = ? "
-                "WHERE id = ? AND hidden_reason IN (?, ?)",
+                "WHERE id = ? AND owned = 0 AND hidden_reason IN (?, ?)",
                 (reason, book_id, "series_off", filters.AUTHOR_OFF),
             )
             if cur.rowcount:
                 kept_hidden += 1
 
     return {"shown": shown, "kept_hidden": kept_hidden}
-
 
 async def set_list_missing(author_id: int, on: bool, slug: Optional[str] = None) -> dict:
     """Turn the switch on or off; returns {on, hidden | shown}."""
