@@ -119,9 +119,21 @@ async def test_a_co_author_the_calibre_book_lists_second_absorbs_the_missing_row
 async def test_the_title_identity_absorbs_another_title_shape(env, monkeypatch):
     a = await _author("Jim Butcher", calibre_id=1)
     bid = await _missing("Book 06.0 - Blood Rites", [a])
+    await _q("UPDATE books SET hidden=1, hidden_reason='series_off' WHERE id=?", (bid,))
     await _sync(monkeypatch, [_book(10, "Blood Rites", [(1, "Jim Butcher")],
                                     series="The Dresden Files", index=6.0)])
     assert await _row(bid) == (1, 10, "calibre")
+    assert await _q("SELECT hidden, hidden_reason FROM books WHERE id=?", (bid,)) == [(0, None)]
+
+
+async def test_sync_clears_author_switch_hide_when_existing_row_becomes_owned(env, monkeypatch):
+    a = await _author("Jim Butcher", calibre_id=1)
+    bid = await _missing("Storm Front", [a], series="The Dresden Files", index=1.0)
+    await _q("UPDATE books SET hidden=1, hidden_reason='author_off' WHERE id=?", (bid,))
+    await _sync(monkeypatch, [_book(10, "Storm Front", [(1, "Jim Butcher")],
+                                    series="The Dresden Files", index=1.0)])
+    assert await _row(bid) == (1, 10, "calibre")
+    assert await _q("SELECT hidden, hidden_reason FROM books WHERE id=?", (bid,)) == [(0, None)]
 
 
 async def test_a_linked_pen_name_absorbs(env, monkeypatch):
@@ -175,10 +187,14 @@ async def test_two_matches_are_flipped_owned_not_merged(env, monkeypatch):
     a = await _author("Susan Dennard", calibre_id=1)
     b1 = await _missing("Truthwitch: The Witchlands", [a])
     b2 = await _missing("Truthwitch: A Witchlands Novel", [a])
+    await _q("UPDATE books SET hidden=1, hidden_reason='author_off' WHERE id=?", (b1,))
+    await _q("UPDATE books SET hidden=1, hidden_reason='series_off' WHERE id=?", (b2,))
     await _sync(monkeypatch, [_book(10, "Truthwitch", [(1, "Susan Dennard")],
                                     series="The Witchlands", index=1.0)])
     assert await _row(b1) == (1, None, "hardcover")
     assert await _row(b2) == (1, None, "hardcover")
+    rows = await _q("SELECT hidden, hidden_reason FROM books WHERE id IN (?, ?) ORDER BY id", (b1, b2))
+    assert rows == [(0, None), (0, None)]
 
 
 async def test_two_matches_that_are_different_books_flip_nothing(env, monkeypatch):
