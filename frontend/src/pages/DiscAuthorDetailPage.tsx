@@ -520,7 +520,7 @@ function DesktopAuthorDetailPage({
   onNav,
 }: AuthorDetailPageProps) {
   const t = useTheme();
-  const { a, ld, loadErr, loadA, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
   const [clearing, setClearing] = useState(false);
   const [vm, setVm] = usePersist<ViewMode>("adp_vm", "grid");
   const [rk, setRk] = useState(0);
@@ -1458,9 +1458,9 @@ function DesktopAuthorDetailPage({
           // Membership changes invalidate page-wide numeric selections; clear
           // them rather than risking a same-ID selection in another library.
           clearSel();
-          const refreshed = await loadA(undefined, true);
-          if (refreshed) setBooksRevision((value) => value + 1);
-          return refreshed;
+          const refreshResult = await loadAStatus(undefined, true);
+    if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
+    return refreshResult !== "failed";
         }}
       />
 
@@ -1795,6 +1795,7 @@ function PerLibraryBlocks({
               slug={block.slug === "active" ? null : block.slug}
               authorName={block.data?.name || a.name}
               onChanged={onListMissingChanged}
+        refreshRevision={booksRevision}
             />
             {series.map((s: Series) => (
               <IS
