@@ -59,7 +59,7 @@ export function useBooksList({
   const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
   const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
   const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }[]>([]);
-  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null }[]>([]);
+  const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null; library_slug?: string | null }[]>([]);
 
   // Load filter choices independently of the paginated book list.
   // Include ignored series so the user can restore them from this page.
