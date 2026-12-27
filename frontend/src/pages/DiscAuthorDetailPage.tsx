@@ -1834,7 +1834,6 @@ function PerLibraryBlocks({
                 books={standalone}
                 librarySlug={block.slug}
                 vm={vm}
-
                 onAction={onAction}
                 onBookClick={toggleSb}
                 collapsed={allCol}
