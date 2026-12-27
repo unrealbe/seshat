@@ -466,7 +466,7 @@ export default function MobileAuthorDetailPage({
               slug={block.slug === "active" ? null : block.slug}
               authorName={block.data?.name || a.name}
               onChanged={refreshAfterListMissingChange}
-        refreshRevision={booksRevision}
+              refreshRevision={booksRevision}
             />
           </div>
           {(block.data.series || []).map((s) => (
