@@ -897,3 +897,45 @@ async def test_restore_clears_switch_reason_from_book_acquired_while_series_hidd
         assert book["hidden_reason"] is None
     finally:
         await db.close()
+
+
+async def test_author_restore_with_various_coauthor_is_not_blocked_by_roster_ineligibility(client):
+    """A placeholder co-credit must not make an enabled author impossible to restore."""
+    from app.discovery.database import get_db
+
+    aid = await _seed("Main Author", "Shared Credits", [("Anthology", 0)])
+    db = await get_db()
+    try:
+        various = await db.execute(
+            "INSERT INTO authors (name, sort_name) VALUES ('Various', 'Various')"
+        )
+        book_id = (await (await db.execute(
+            "SELECT id FROM books WHERE title='Anthology'"
+        )).fetchone())[0]
+        await db.execute(
+            "INSERT INTO book_authors (book_id, author_id, position) VALUES (?, ?, 1)",
+            (book_id, various.lastrowid),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    off = await client.put(
+        f"/api/discovery/authors/{aid}/list-missing", json={"on": False}
+    )
+    assert off.status_code == 200
+    on = await client.put(
+        f"/api/discovery/authors/{aid}/list-missing", json={"on": True}
+    )
+    assert on.status_code == 200
+    assert on.json()["shown"] == 1
+
+    db = await get_db()
+    try:
+        book = await (await db.execute(
+            "SELECT hidden, hidden_reason FROM books WHERE title='Anthology'"
+        )).fetchone()
+        assert book["hidden"] == 0
+        assert book["hidden_reason"] is None
+    finally:
+        await db.close()
