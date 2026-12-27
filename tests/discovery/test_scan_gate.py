@@ -257,7 +257,7 @@ async def test_off_hides_the_missing_books_and_on_shows_them(env):
         (1, 0, None), (0, 1, "author_off"), (0, 1, "author_off"), (0, 1, "author_off")]
     assert await list_missing.status(1, "test") == {"found": True, "on": False, "missing": 3}
     r = await list_missing.set_list_missing(1, True, "test")
-    assert r == {"found": True, "on": True, "shown": 3}
+    assert r == {"found": True, "on": True, "shown": 3, "kept_hidden": 0}
     assert await _rows("SELECT hidden, hidden_reason FROM books WHERE owned = 0") == [
         (0, None)] * 3
 
