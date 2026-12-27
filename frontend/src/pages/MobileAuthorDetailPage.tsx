@@ -274,7 +274,7 @@ export default function MobileAuthorDetailPage({
   onNav,
 }: MobileAuthorDetailPageProps) {
   const t = useTheme();
-  const { a, ld, loadErr, loadA, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
@@ -290,10 +290,10 @@ export default function MobileAuthorDetailPage({
     // Membership changes invalidate page-wide numeric selections; clear
     // them rather than risking a same-ID selection in another library.
     clearSel();
-    const refreshed = await loadA(undefined, true);
-    if (refreshed) setBooksRevision((value) => value + 1);
-    return refreshed;
-  }, [loadA, clearSel]);
+    const refreshResult = await loadAStatus(undefined, true);
+    if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
+    return refreshResult !== "failed";
+  }, [loadAStatus, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
     a, sel, clearSel, setSelMode, loadA,
   });
@@ -466,6 +466,7 @@ export default function MobileAuthorDetailPage({
               slug={block.slug === "active" ? null : block.slug}
               authorName={block.data?.name || a.name}
               onChanged={refreshAfterListMissingChange}
+        refreshRevision={booksRevision}
             />
           </div>
           {(block.data.series || []).map((s) => (
