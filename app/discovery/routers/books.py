@@ -405,7 +405,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
             "py_lower", 1, lambda value: (value or "").lower(),
         )
         library_type = library.get("content_type") or "ebook"
-        params = query_params + [library_type]
+        params = query_params
 
         # The window count gives an exact total without a second full
         # predicate scan. SQLite still returns only the bounded top-K rows.
