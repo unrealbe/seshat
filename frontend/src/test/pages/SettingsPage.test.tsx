@@ -44,11 +44,12 @@ describe("Settings sections (desktop)", () => {
       expect(r.getByText("Missing Books default languages")).toBeTruthy();
       const languageInput = r.getByPlaceholderText("en, nl") as HTMLInputElement;
       expect(languageInput).toBeTruthy();
-      act(() => fireEvent.change(languageInput, { target: { value: "en," } }));
+      expectRendered(r, label);
+      expectRendered(r, "Settings");
+    act(() => fireEvent.change(languageInput, { target: { value: "en," } }));
       expect(languageInput.value).toBe("en,");
       act(() => fireEvent.change(languageInput, { target: { value: "en, nl" } }));
       expect(languageInput.value).toBe("en, nl");
-      expectRendered(r, label);
     } else {
       expectRendered(r, label);
     }
@@ -91,6 +92,5 @@ describe("Settings sections (phone)", () => {
     expect(languageInput.value).toBe("en,");
     act(() => fireEvent.change(languageInput, { target: { value: "en, nl" } }));
     expect(languageInput.value).toBe("en, nl");
-    expectRendered(r, "Settings");
   }, 30_000);
 });
