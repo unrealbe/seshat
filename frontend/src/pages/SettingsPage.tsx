@@ -308,6 +308,10 @@ function DesktopSettingsPage() {
   const [testingNtfy, setTestingNtfy] = useState(false);
   const [ntfyResult, setNtfyResult] = useState<string | null>(null);
   const [buildSha, setBuildSha] = useState("");
+  const [missingLanguagesText, setMissingLanguagesText] = useState("");
+  useEffect(() => {
+    if (s) setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
+  }, [s?.missing_books_default_languages]);
   // v2.15.0 #B / v2.15.1 — Settings page search. Renders ALL sections
   // when a search is active so a match in any section surfaces
   // without the user having to click each section first. Each SF
@@ -838,8 +842,12 @@ function DesktopSettingsPage() {
           </SF>
           <SF label="Missing Books default languages" desc="Comma-separated ISO language codes (for example en,nl). Empty means all languages. Per-author and per-series settings override this default. Unknown book languages always remain visible.">
             <input
-              value={Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : ""}
-              onChange={e => upd("missing_books_default_languages", e.target.value.split(",").map(v => v.trim().toLowerCase()).filter(Boolean))}
+              value={missingLanguagesText}
+              onChange={e => {
+                const value = e.target.value;
+                setMissingLanguagesText(value);
+                upd("missing_books_default_languages", value.split(",").map(v => v.trim().toLowerCase()).filter(Boolean));
+              }}
               placeholder="en, nl"
               style={{ ...nist, width: 180 }}
             />
