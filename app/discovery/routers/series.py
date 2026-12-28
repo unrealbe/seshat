@@ -315,6 +315,7 @@ async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | 
             cur = await db.execute(
                 "UPDATE books SET hidden = 1, hidden_reason = ? "
                 "WHERE series_id = ? AND owned = 0 AND hidden = 0 "
+                "AND hidden_reason IS NULL "
                 "AND COALESCE(is_unreleased, 0) = 0",
                 ("series_off", sid),
             )
