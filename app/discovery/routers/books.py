@@ -344,9 +344,9 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         ))
 
     preferences = await list_preferences()
-    tracking_json = json.dumps({
+    tracking_by_author = {
         pref.normalized_name: pref.tracking_mode for pref in preferences
-    }, ensure_ascii=False)
+    }
     global_tracking_mode = _global_default()
 
     # Series override > author override > global default. The cached SQLite
@@ -359,18 +359,14 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
     # Tracking preferences live in the shared works database, not in each
     # library DB. JSON1 lets each library apply the same normalized-name
     # lookup without issuing one query per author.
-    tracking_clause = (
-        "COALESCE((SELECT tracking.value FROM json_each(?) AS tracking "
-        "WHERE tracking.key = normalize_author(a.name)), ?) "
-        "IN ('both', ?)"
-    )
+    tracking_clause = "missing_book_tracking_mode(a.name) IN ('both', ?)"
     where_sql = (
         f"({where_sql}) AND b.owned=0 "
         "AND COALESCE(b.is_unreleased, 0)=0 "
         "AND COALESCE(s.list_missing, 1)=1 "
         f"AND {language_clause} AND {tracking_clause}"
     )
-    query_params = where_params + [tracking_json, global_tracking_mode]
+    query_params = where_params + [global_tracking_mode]
 
     direction = "DESC" if sort_dir == "desc" else "ASC"
     order_expressions = {
@@ -382,7 +378,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         "series": [
             "CASE WHEN COALESCE(s.name, '') = '' THEN 1 ELSE 0 END",
             "py_lower(COALESCE(s.name, ''))",
-            "COALESCE(b.series_index, 0.0)",
+            "COALESCE(NULLIF(b.series_index, ''), 0.0)",
             "py_lower(COALESCE(b.title, ''))",
         ],
         "date": ["COALESCE(b.pub_date, '')"],
@@ -398,6 +394,10 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         # Keep SQLite ordering identical to the Python global sort, including
         # Unicode lowercasing and the None/empty fallbacks in SORT_KEYS.
         await db.create_function("normalize_author", 1, normalize_author)
+        await db.create_function(
+            "missing_book_tracking_mode", 1,
+            lambda name: tracking_by_author.get(normalize_author(name), global_tracking_mode),
+        )
         await db.create_function(
             "missing_book_language_allowed", 3, sql_language_allowed,
         )
