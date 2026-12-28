@@ -38,6 +38,7 @@ export function useBooksList({
   title, apiPath, extraParams, showFormatTabs, showOwnedFilter, sortOverride, sortDir, perPage = 60,
   showMissingFilters = false,
 }: UseBooksListOptions) {
+  const loadRequestRef = useRef(0);
   const [bks, setBks] = useState<Book[]>([]);
   const [total, setTotal] = useState(0);
   const [pg, setPg] = useState(1);
@@ -119,6 +120,7 @@ export function useBooksList({
 
   const load = useCallback(
     (page: number = 1, signal?: AbortSignal) => {
+      const requestId = ++loadRequestRef.current;
       setLd(true);
       const init: Record<string, string> = { search: q, sort: sortParam };
       if (sortDir !== undefined) init.sort_dir = sortDir;
@@ -146,13 +148,14 @@ export function useBooksList({
       return api
         .get<BooksResponse>(`${apiPath}?${p}`, signal)
         .then((d) => {
+          if (requestId !== loadRequestRef.current) return;
           setBks(d.books);
           setTotal(d.total ?? d.books.length);
           setPg(page);
           setLd(false);
         })
         .catch((e) => {
-          if (!api.isAbort(e)) setLd(false);
+          if (requestId === loadRequestRef.current && !api.isAbort(e)) setLd(false);
         });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
