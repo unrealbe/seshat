@@ -16,6 +16,7 @@ hosts on every container restart.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Optional
 
@@ -67,7 +68,7 @@ async def backfill_cover_phashes_from_paths(
         # first UPDATE in this batch. No SQLite write lock is held here.
         updates = []
         for row in rows:
-            image_hash = hash_image_file(row["cover_path"])
+            image_hash = await asyncio.to_thread(hash_image_file, row["cover_path"])
             if image_hash:
                 # Carry the path observed during hashing into the UPDATE.
                 # If Calibre replaces the cover while this batch is being
