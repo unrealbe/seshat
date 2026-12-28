@@ -119,6 +119,28 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # Keep the security override scoped: glob must use the patched
+      # minimatch, while filelist's separate v5 dependency stays unchanged.
+      - name: Verify minimatch dependency resolution
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+
+          const expected = {
+            "node_modules/glob/node_modules/minimatch": "11.0.10",
+            "node_modules/filelist/node_modules/minimatch": "5.1.9",
+          };
+
+          for (const [packagePath, expectedVersion] of Object.entries(expected)) {
+            const manifestPath = `${packagePath}/package.json`;
+            const actualVersion = JSON.parse(fs.readFileSync(manifestPath, "utf8")).version;
+            if (actualVersion !== expectedVersion) {
+              throw new Error(`${packagePath}: expected ${expectedVersion}, got ${actualVersion}`);
+            }
+            console.log(`${packagePath}: ${actualVersion} (expected)`);
+          }
+          NODE
+
       - name: Typecheck
         # `tsc -b` covers the test files too (they live under src/).
         run: npx tsc -b
