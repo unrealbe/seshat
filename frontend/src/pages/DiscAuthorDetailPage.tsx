@@ -127,6 +127,7 @@ function IS({
   const t = useTheme();
   const [ld, setLd] = useState(false);
   const [bks, setBks] = useState<Book[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const requestIdRef = useRef(0);
   const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
@@ -156,6 +157,7 @@ function IS({
     if (bks && !force) return;
     const requestId = ++requestIdRef.current;
     setLd(true);
+    setLoadError(false);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     // Owner sees the whole series; an incidental guest sees only their
     // own entries — fetched via the now-contributor-aware
@@ -176,7 +178,10 @@ function IS({
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
       .catch(() => {
-        if (requestIdRef.current === requestId) setLd(false);
+        if (requestIdRef.current === requestId) {
+          setLoadError(true);
+          setLd(false);
+        }
       });
   };
 
@@ -326,6 +331,10 @@ function IS({
     >
       {ld ? (
         <Load />
+      ) : loadError ? (
+        <div style={{ padding: 12, color: t.err, fontSize: 12 }}>
+          Could not refresh this series. <button type="button" onClick={() => load(true)}>Retry</button>
+        </div>
       ) : bks ? (
         <>
           {vm === "list" ? (
