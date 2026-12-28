@@ -12,7 +12,7 @@
 //     source reordering: simplified read-only views with a "manage
 //     on desktop" hint — these flows have UX needs (drag-reorder,
 //     multi-step wizards) that don't translate cleanly to a phone.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useTheme } from "../theme";
 import { useSettingsDraft, type CredItem } from "../hooks/useSettingsDraft";
