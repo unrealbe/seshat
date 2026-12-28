@@ -209,25 +209,28 @@ export function MobileBookCard({
                   })()
                 : book.author_name
               : book.contributors && book.contributors.length > 0
-                ? book.contributors.slice(0, 2).map((contributor, index) => (
-                    <span key={contributor.author_id}>
-                      {index > 0 ? ", " : ""}
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          authorClick!(contributor.author_id, book.library_slug);
-                        }}
-                        style={{
-                          padding: 0, border: 0, background: "transparent",
-                          color: "inherit", font: "inherit", cursor: "pointer",
-                          textDecoration: "underline", textDecorationStyle: "dotted",
-                        }}
-                      >
-                        {contributor.name}
-                      </button>
-                    </span>
-                  ))
+                ? <>
+                    {book.contributors.slice(0, 2).map((contributor, index) => (
+                      <span key={contributor.author_id}>
+                        {index > 0 ? ", " : ""}
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            authorClick!(contributor.author_id, book.library_slug);
+                          }}
+                          style={{
+                            padding: 0, border: 0, background: "transparent",
+                            color: "inherit", font: "inherit", cursor: "pointer",
+                            textDecoration: "underline", textDecorationStyle: "dotted",
+                          }}
+                        >
+                          {contributor.name}
+                        </button>
+                      </span>
+                    ))}
+                    {book.contributors.length > 2 && ` +${book.contributors.length - 2} more`}
+                  </>
                 : book.author_id != null ? (
                     <button
                       type="button"
