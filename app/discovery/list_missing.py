@@ -198,6 +198,10 @@ async def set_list_missing(author_id: int, on: bool, slug: Optional[str] = None)
         await db.commit()
     finally:
         await db.close()
+        # The roster was loaded inside the write transaction. Invalidate
+        # again after commit/rollback so concurrent refreshes cannot leave
+        # an uncommitted switch value cached.
+        roster_mod.invalidate(slug)
     if on:
         await _requeue_goodreads_candidates(author_id, slug)
     logger.info(
