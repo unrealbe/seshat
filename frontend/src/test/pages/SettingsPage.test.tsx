@@ -43,6 +43,7 @@ describe("Settings sections (desktop)", () => {
       // to a large markup snapshot.
       expect(r.getByText("Missing Books default languages")).toBeTruthy();
       expect(r.getByPlaceholderText("en, nl")).toBeTruthy();
+      expectRendered(r, label);
     } else {
       expectRendered(r, label);
     }
@@ -81,5 +82,6 @@ describe("Settings sections (phone)", () => {
     // The expanded Author Scanning section exposes the new language control.
     expect(r.getByText("Missing Books default languages")).toBeTruthy();
     expect(r.getByPlaceholderText("en, nl")).toBeTruthy();
+    expectRendered(r, "Settings");
   }, 30_000);
 });
