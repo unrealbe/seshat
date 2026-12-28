@@ -427,9 +427,13 @@ export default function MobileSettingsPage() {
   const t = useTheme();
   const { s, creds, loadCreds, upd, save, saving, msg } = useSettingsDraft();
   const [missingLanguagesText, setMissingLanguagesText] = useState("");
+  const [missingLanguagesInitialized, setMissingLanguagesInitialized] = useState(false);
   useEffect(() => {
-    if (s) setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
-  }, [s?.missing_books_default_languages]);
+    if (s && !missingLanguagesInitialized) {
+      setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
+      setMissingLanguagesInitialized(true);
+    }
+  }, [s, missingLanguagesInitialized]);
   const [testNtfyResult, setTestNtfyResult] = useState<string | null>(null);
   const [testQbitResult, setTestQbitResult] = useState<string | null>(null);
 
