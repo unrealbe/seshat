@@ -56,8 +56,10 @@ export function useBooksList({
   const showShortFilter = SHORT_FILTER_PATHS.includes(apiPath);
   const [hideShort, setHideShort] = usePersist<boolean>(`bp_${title}_hide_short`, false);
   const [reasonCounts, setReasonCounts] = useState<Record<string, number>>({});
-  const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
-  const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
+  const [authorFilter, setAuthorFilterState] = usePersist<string>(`bp_${title}_author`, "");
+  const [seriesFilter, setSeriesFilterState] = usePersist<string>(`bp_${title}_series`, "");
+  const [authorFilterLibrary, setAuthorFilterLibrary] = usePersist<string>(`bp_${title}_author_library`, "");
+  const [seriesFilterLibrary, setSeriesFilterLibrary] = usePersist<string>(`bp_${title}_series_library`, "");
   const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }[]>([]);
   const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null; library_slug?: string | null }[]>([]);
 
@@ -79,9 +81,31 @@ export function useBooksList({
     for (const author of [...(authors.authors ?? []), ...(ignoredAuthors.authors ?? [])]) {
       mergedAuthors.set(author.id, author);
     }
-    setAuthorOptions([...mergedAuthors.values()].sort((a, b) => a.name.localeCompare(b.name)));
-    setSeriesOptions(series.series ?? []);
-  }, []);
+    const nextAuthors = [...mergedAuthors.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const nextSeries = series.series ?? [];
+    const nextLibrarySlug = nextAuthors[0]?.library_slug ?? nextSeries[0]?.library_slug ?? "";
+    // Persisted numeric IDs are library-local. Never carry a selection
+    // into a different active library where the same ID may mean another row.
+    if (authorFilterLibrary !== nextLibrarySlug) {
+      setAuthorFilterState("");
+      setAuthorFilterLibrary(nextLibrarySlug);
+    }
+    if (seriesFilterLibrary !== nextLibrarySlug) {
+      setSeriesFilterState("");
+      setSeriesFilterLibrary(nextLibrarySlug);
+    }
+    setAuthorOptions(nextAuthors);
+    setSeriesOptions(nextSeries);
+  }, [authorFilterLibrary, seriesFilterLibrary, setAuthorFilterLibrary, setSeriesFilterLibrary, setAuthorFilterState, setSeriesFilterState]);
+
+  const setAuthorFilter = (value: string) => {
+    setAuthorFilterState(value);
+    if (value) setAuthorFilterLibrary(authorOptions.find((item) => String(item.id) === value)?.library_slug ?? "");
+  };
+  const setSeriesFilter = (value: string) => {
+    setSeriesFilterState(value);
+    if (value) setSeriesFilterLibrary(seriesOptions.find((item) => String(item.id) === value)?.library_slug ?? "");
+  };
 
   useEffect(() => {
     if (!showMissingFilters) return;
