@@ -310,7 +310,7 @@ export default function MobileBooksPage({
                 if (raw === null) return;
                 const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
                 try {
-                  await setAuthorLanguagePreferences(selectedMissingAuthor.id, languages);
+                  await setAuthorLanguagePreferences(selectedMissingAuthor.id, languages, selectedMissingAuthor.library_slug);
                   toast.success("Author language preference saved");
                 } catch (e) {
                   toast.error((e as Error).message || "Could not save language preference");
@@ -370,7 +370,7 @@ export default function MobileBooksPage({
                 if (raw === null) return;
                 const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
                 try {
-                  await setSeriesLanguagePreferences(selectedMissingSeries.id, languages);
+                  await setSeriesLanguagePreferences(selectedMissingSeries.id, languages, selectedMissingSeries.library_slug);
                   toast.success("Series language preference saved");
                 } catch (e) {
                   toast.error((e as Error).message || "Could not save language preference");
