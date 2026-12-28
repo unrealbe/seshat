@@ -45,8 +45,7 @@ describe("Settings sections (desktop)", () => {
       const languageInput = r.getByPlaceholderText("en, nl") as HTMLInputElement;
       expect(languageInput).toBeTruthy();
       expectRendered(r, label);
-      expectRendered(r, "Settings");
-    act(() => fireEvent.change(languageInput, { target: { value: "en," } }));
+      act(() => fireEvent.change(languageInput, { target: { value: "en," } }));
       expect(languageInput.value).toBe("en,");
       act(() => fireEvent.change(languageInput, { target: { value: "en, nl" } }));
       expect(languageInput.value).toBe("en, nl");
@@ -88,6 +87,7 @@ describe("Settings sections (phone)", () => {
     // The expanded Author Scanning section exposes the new language control.
     expect(r.getByText("Missing Books default languages")).toBeTruthy();
     const languageInput = r.getByPlaceholderText("en, nl") as HTMLInputElement;
+    expectRendered(r, "Settings");
     act(() => fireEvent.change(languageInput, { target: { value: "en," } }));
     expect(languageInput.value).toBe("en,");
     act(() => fireEvent.change(languageInput, { target: { value: "en, nl" } }));
