@@ -10,7 +10,7 @@
 // out isn't sent. The shells keep the rest: view mode, grouping UI,
 // desktop's multi-select tools and its scroll position kept across an
 // action.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, slugQuery } from "../api";
 import { usePersist } from "./usePersist";
 import { HIDDEN_PATH, REASON_GROUPS, SHORT_FILTER_PATHS, hiddenCounts } from "../lib/bookFilters";
@@ -143,34 +143,40 @@ export function useBooksList({
     return () => c.abort();
   }, [load]);
 
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; }, [load]);
+
   const totalPages = Math.max(1, Math.ceil(total / perPage));
+
+  const refreshAfterMutation = async () => {
+    // The preference/visibility write is already committed. An options
+    // refresh failure must not prevent the book list from reflecting it.
+    try { await refreshMissingOptions(); } catch { /* list refresh still runs */ }
+    await loadRef.current(1);
+  };
 
   /** Turn the existing per-author Missing Books switch on or off. */
   const toggleAuthorListMissing = async (authorId: number, on: boolean, slug?: string | null) => {
     await api.put(`/discovery/authors/${authorId}/list-missing${slugQuery(slug)}`, { on });
-    await refreshMissingOptions();
-    await load(1);
+    await refreshAfterMutation();
   };
 
   /** Ignore or restore a whole series; only series_off rows are restored. */
   const toggleSeriesListMissing = async (seriesId: number, on: boolean, slug?: string | null) => {
     await api.put(`/discovery/series/${seriesId}/list-missing${slugQuery(slug)}`, { on });
-    await refreshMissingOptions();
-    await load(1);
+    await refreshAfterMutation();
   };
 
   /** Set an author override; null inherits global defaults and [] allows all. */
-  const setAuthorLanguagePreferences = async (authorId: number, languages: string[] | null) => {
-    await api.put(`/discovery/authors/${authorId}/language-preferences`, { languages });
-    await refreshMissingOptions();
-    await load(1);
+  const setAuthorLanguagePreferences = async (authorId: number, languages: string[] | null, slug?: string | null) => {
+    await api.put(`/discovery/authors/${authorId}/language-preferences${slugQuery(slug)}`, { languages });
+    await refreshAfterMutation();
   };
 
   /** Set a series override; null inherits its author's preference and [] allows all. */
-  const setSeriesLanguagePreferences = async (seriesId: number, languages: string[] | null) => {
-    await api.put(`/discovery/series/${seriesId}/language-preferences`, { languages });
-    await refreshMissingOptions();
-    await load(1);
+  const setSeriesLanguagePreferences = async (seriesId: number, languages: string[] | null, slug?: string | null) => {
+    await api.put(`/discovery/series/${seriesId}/language-preferences${slugQuery(slug)}`, { languages });
+    await refreshAfterMutation();
   };
 
   /** Hide / unhide / dismiss / delete a book, then reload the current page. */
