@@ -309,9 +309,13 @@ function DesktopSettingsPage() {
   const [ntfyResult, setNtfyResult] = useState<string | null>(null);
   const [buildSha, setBuildSha] = useState("");
   const [missingLanguagesText, setMissingLanguagesText] = useState("");
+  const [missingLanguagesInitialized, setMissingLanguagesInitialized] = useState(false);
   useEffect(() => {
-    if (s) setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
-  }, [s?.missing_books_default_languages]);
+    if (s && !missingLanguagesInitialized) {
+      setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
+      setMissingLanguagesInitialized(true);
+    }
+  }, [s, missingLanguagesInitialized]);
   // v2.15.0 #B / v2.15.1 — Settings page search. Renders ALL sections
   // when a search is active so a match in any section surfaces
   // without the user having to click each section first. Each SF
