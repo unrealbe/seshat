@@ -445,11 +445,18 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         if slug:
             page_by_library.setdefault(slug, []).append(book)
     for slug, page_books in page_by_library.items():
-        db = await get_db(slug)
+        db = None
         try:
+            db = await get_db(slug)
             await attach_contributors(db, page_books)
+        except Exception:
+            # Contributor metadata is an enrichment step. A damaged or
+            # temporarily unavailable library must not fail the complete
+            # cross-library Missing Books page.
+            logger.exception("Could not load contributors for library %s", slug)
         finally:
-            await db.close()
+            if db is not None:
+                await db.close()
 
     return {
         "books": window, "total": total,
