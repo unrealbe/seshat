@@ -275,10 +275,11 @@ async def test_cross_library_missing_filters_in_sql_and_fetches_only_top_k(
     assert "b.owned=0" in select_sql
     assert "COALESCE(b.is_unreleased, 0)=0" in select_sql
     assert "COALESCE(s.list_missing, 1)=1" in select_sql
-    assert "json_each" in select_sql
-    assert "normalize_author(a.name)" in select_sql
+    assert "missing_book_tracking_mode(a.name)" in select_sql
+    assert "json_each" not in select_sql
     assert captured["functions"] == [
-        "normalize_author", "missing_book_language_allowed", "py_lower",
+        "normalize_author", "missing_book_tracking_mode",
+        "missing_book_language_allowed", "py_lower",
     ]
 
     # Page 2 requires the first four candidates from each library, not a
