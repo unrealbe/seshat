@@ -83,6 +83,7 @@ function MobileSeriesSection({
   const t = useTheme();
   const [bks, setBks] = useState<Book[] | null>(null);
   const [ld, setLd] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const requestIdRef = useRef(0);
   const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
@@ -102,6 +103,7 @@ function MobileSeriesSection({
     if (bks && !force) return;
     const requestId = ++requestIdRef.current;
     setLd(true);
+    setLoadError(false);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     const url = isOwner
       ? `/discovery/series/${series.id}${qs}`
@@ -117,7 +119,10 @@ function MobileSeriesSection({
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
       .catch(() => {
-        if (requestIdRef.current === requestId) setLd(false);
+        if (requestIdRef.current === requestId) {
+          setLoadError(true);
+          setLd(false);
+        }
       });
   }, [series.id, librarySlug, bks, lkey, onBooksLoaded, onDeselectMany, isOwner, authorId]);
 
@@ -250,7 +255,11 @@ function MobileSeriesSection({
           gap: 8,
         }}
       >
-        {bks?.map((b) => (
+        {loadError ? (
+          <div style={{ padding: 8, fontSize: 13, color: t.err }}>
+            Could not refresh this series. <button type="button" onClick={() => load(true)}>Retry</button>
+          </div>
+        ) : bks?.map((b) => (
           <MobileBookCard
             key={b.id}
             book={b}
@@ -293,7 +302,7 @@ export default function MobileAuthorDetailPage({
     // them rather than risking a same-ID selection in another library.
     clearSel();
     const refreshResult = await loadAStatus(undefined, true);
-    if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
+    if (refreshResult === "loaded" || refreshResult === "superseded") setBooksRevision((value) => value + 1);
     return refreshResult !== "failed";
   }, [loadAStatus, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
