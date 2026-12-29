@@ -12,7 +12,7 @@
 //     source reordering: simplified read-only views with a "manage
 //     on desktop" hint — these flows have UX needs (drag-reorder,
 //     multi-step wizards) that don't translate cleanly to a phone.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useTheme } from "../theme";
 import { useSettingsDraft, type CredItem } from "../hooks/useSettingsDraft";
@@ -432,10 +432,22 @@ export default function MobileSettingsPage() {
   const { s, creds, loadCreds, upd, save, saving, msg } = useSettingsDraft();
   const [missingLanguagesText, setMissingLanguagesText] = useState("");
   const [missingLanguagesInitialized, setMissingLanguagesInitialized] = useState(false);
+  const savedMessageHandled = useRef(false);
   useEffect(() => {
-    if (s && (!missingLanguagesInitialized || msg === "Saved!")) {
+    if (!s) return;
+    if (!missingLanguagesInitialized) {
       setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
       setMissingLanguagesInitialized(true);
+      return;
+    }
+    // "Saved!" can remain visible while the user starts editing again.
+    // Synchronize once on the transition into the completed-save state,
+    // not on every subsequent draft update.
+    if (msg === "Saved!" && !savedMessageHandled.current) {
+      setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
+      savedMessageHandled.current = true;
+    } else if (msg !== "Saved!") {
+      savedMessageHandled.current = false;
     }
   }, [s, missingLanguagesInitialized, msg]);
   const [testNtfyResult, setTestNtfyResult] = useState<string | null>(null);
