@@ -69,6 +69,23 @@ describe("useSettingsDraft", () => {
     expect(result.current.msg).toBe("");
   });
 
+  it("reports an error and keeps the draft when the post-save reload fails", async () => {
+    const { result } = await loaded();
+    act(() => { result.current.upd("dry_run", true); });
+    mockPatch.mockResolvedValue({});
+    mockGet.mockImplementation(async (url: string) => {
+      if (url === "/v1/credentials") return creds;
+      if (url === "/v1/settings") throw new Error("reload failed");
+      throw new Error(`no route ${url}`);
+    });
+    await act(async () => { await result.current.save(); });
+    expect(mockPatch).toHaveBeenCalledWith("/v1/settings", { dry_run: true, policy_use_wedge: true });
+    expect(result.current.msg).toBe("Error saving");
+    expect(result.current.msg).not.toBe("Saved!");
+    expect(result.current.saving).toBe(false);
+    expect(result.current.s).toEqual({ dry_run: true, policy_use_wedge: true });
+  });
+
   it("a failed save says Error saving and keeps the draft", async () => {
     const { result } = await loaded();
     act(() => { result.current.upd("dry_run", true); });
