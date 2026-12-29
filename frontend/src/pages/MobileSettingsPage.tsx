@@ -939,6 +939,7 @@ export default function MobileSettingsPage() {
         <FieldRow label="Missing Books default languages" desc="Comma-separated ISO codes (for example en,nl). Empty means all. Author and series preferences override this. Unknown languages stay visible.">
           <MobileTextInput
             value={missingLanguagesText}
+            disabled={saving}
             onChange={(v) => {
               setMissingLanguagesText(v);
               upd("missing_books_default_languages", v.split(",").map(x => x.trim().toLowerCase()).filter(Boolean));
