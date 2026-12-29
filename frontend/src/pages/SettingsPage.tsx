@@ -847,6 +847,7 @@ function DesktopSettingsPage() {
           <SF label="Missing Books default languages" desc="Comma-separated ISO language codes (for example en,nl). Empty means all languages. Per-author and per-series settings override this default. Unknown book languages always remain visible.">
             <input
               value={missingLanguagesText}
+              disabled={saving}
               onChange={e => {
                 const value = e.target.value;
                 setMissingLanguagesText(value);
