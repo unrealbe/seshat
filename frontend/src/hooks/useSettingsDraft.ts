@@ -40,9 +40,11 @@ export function useSettingsDraft() {
     setMsg("");
     try {
       await api.patch("/v1/settings", s);
-      setMsg("Saved!");
       const fresh = await api.get<SettingsDraft>("/v1/settings");
       setS(fresh);
+      // Announce completion only after the canonical reload has landed.
+      // Settings pages use this transition to synchronize their text draft.
+      setMsg("Saved!");
       setTimeout(() => setMsg(""), 3000);
     } catch {
       setMsg("Error saving");
