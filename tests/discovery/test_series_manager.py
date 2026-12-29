@@ -778,8 +778,8 @@ async def test_series_list_missing_preserves_existing_filter_and_show_reasons(cl
             "VALUES (4, 'Ordinary missing', 900, 0, 0, NULL)"
         )
         await db.execute(
-            "INSERT INTO book_authors (book_id, author_id, position) VALUES "
-            "(3, 101, 0), (4, 101, 0)"
+            "INSERT INTO book_authors (book_id, author_id, position, role) VALUES "
+            "(3, 101, 0, 'author'), (4, 101, 0, 'author')"
         )
         await db.commit()
     finally:
