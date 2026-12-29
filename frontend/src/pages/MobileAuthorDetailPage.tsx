@@ -120,6 +120,13 @@ function MobileSeriesSection({
       })
       .catch(() => {
         if (requestIdRef.current === requestId) {
+          // A failed refresh means the cached books are no longer safe
+          // to use for bulk selection. Drop them from both selection and
+          // the page-wide lazy-series cache until a successful retry.
+          if (bks?.length) {
+            onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+          }
+          onBooksLoaded?.(lkey, []);
           setLoadError(true);
           setLd(false);
         }
@@ -169,7 +176,7 @@ function MobileSeriesSection({
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
   const quickPick =
-    selMode && bks ? (
+    selMode && bks && !loadError ? (
       <button
         onClick={(e) => {
           e.stopPropagation();
@@ -275,9 +282,6 @@ function MobileSeriesSection({
           />
         ))}
       </div>
-      {ld && bks === null && (
-        <div style={{ padding: 8, fontSize: 13, color: "#888" }}>Loading…</div>
-      )}
     </MobileSection>
   );
 }
