@@ -192,7 +192,7 @@ describe("useBooksList", () => {
       series: { series: [{ id: 34, name: "Series One", missing_count: 1, list_missing: 1, library_slug: "ebooks" }] },
     };
     await act(async () => {
-      groups[1][0].resolve(libraryOptions.authors);
+      groups[1][0].resolve({ authors: libraryOptions.authors });
       groups[1][1].resolve(libraryOptions.ignored);
       groups[1][2].resolve(libraryOptions.series);
       await Promise.resolve();
@@ -201,7 +201,7 @@ describe("useBooksList", () => {
     act(() => result.current.setAuthorFilter("12"));
 
     await act(async () => {
-      groups[0][0].resolve(libraryOptions.authors);
+      groups[0][0].resolve({ authors: libraryOptions.authors });
       groups[0][1].resolve(libraryOptions.ignored);
       groups[0][2].resolve(libraryOptions.series);
       await Promise.resolve();
