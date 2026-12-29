@@ -156,6 +156,12 @@ function IS({
   const load = (force = false) => {
     if (bks && !force) return;
     const requestId = ++requestIdRef.current;
+    // A refresh hides the cached cards. Remove their IDs from both the
+    // page-wide selection and lazy-series cache until fresh data arrives.
+    if (bks?.length) {
+      onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+    }
+    onBooksLoaded?.(lkey, []);
     setLd(true);
     setLoadError(false);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
@@ -179,6 +185,10 @@ function IS({
       })
       .catch(() => {
         if (requestIdRef.current === requestId) {
+          if (bks?.length) {
+            onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+          }
+          onBooksLoaded?.(lkey, []);
           setLoadError(true);
           setLd(false);
         }
@@ -283,7 +293,7 @@ function IS({
   const allSelected =
     allBookIds.length > 0 && selectedHere === allBookIds.length;
   const quickPick =
-    selMode && bks ? (
+    selMode && bks && !ld && !loadError ? (
       <button
         onClick={() => {
           if (allSelected) onDeselectMany && onDeselectMany(allBookIds);
