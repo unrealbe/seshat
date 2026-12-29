@@ -66,7 +66,9 @@ export function useBooksList({
 
   // Load filter choices independently of the paginated book list.
   // Include ignored series so the user can restore them from this page.
+  const optionsRequestRef = useRef(0);
   const refreshMissingOptions = useCallback(async () => {
+    const requestId = ++optionsRequestRef.current;
     const [authors, ignoredAuthors, series] = await Promise.all([
       api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?has_missing=true&sort=missing&sort_dir=desc",
@@ -78,6 +80,7 @@ export function useBooksList({
         "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
       ),
     ]);
+    if (requestId !== optionsRequestRef.current) return;
     const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }>();
     for (const author of [...(authors.authors ?? []), ...(ignoredAuthors.authors ?? [])]) {
       mergedAuthors.set(author.id, author);
