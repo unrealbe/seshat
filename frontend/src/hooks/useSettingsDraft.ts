@@ -26,9 +26,18 @@ export function useSettingsDraft() {
   const [missingLanguagesText, setMissingLanguagesText] = useState("");
   const missingLanguagesInitialized = useRef(false);
   const savedMessageHandled = useRef(false);
+  const settingsRequestRef = useRef(0);
 
   useEffect(() => {
-    api.get<SettingsDraft>("/v1/settings").then(setS).catch((e) => setMsg(`Error: ${e}`));
+    const requestId = ++settingsRequestRef.current;
+    api.get<SettingsDraft>("/v1/settings")
+      .then((settings) => {
+        if (settingsRequestRef.current === requestId) setS(settings);
+      })
+      .catch((e) => {
+        if (settingsRequestRef.current === requestId) setMsg(`Error: ${e}`);
+      });
+    return () => { settingsRequestRef.current += 1; };
   }, []);
 
   useEffect(() => {
@@ -59,20 +68,22 @@ export function useSettingsDraft() {
   const upd: SettingsUpd = useCallback((k, v) => setS((o) => (o ? { ...o, [k]: v } : o)), []);
 
   const save = async () => {
+    const requestId = ++settingsRequestRef.current;
     setSaving(true);
     setMsg("");
     try {
       await api.patch("/v1/settings", s);
       const fresh = await api.get<SettingsDraft>("/v1/settings");
+      if (settingsRequestRef.current !== requestId) return;
       setS(fresh);
       // Announce completion only after the canonical reload has landed.
       // Settings pages use this transition to synchronize their text draft.
       setMsg("Saved!");
       setTimeout(() => setMsg(""), 3000);
     } catch {
-      setMsg("Error saving");
+      if (settingsRequestRef.current === requestId) setMsg("Error saving");
     } finally {
-      setSaving(false);
+      if (settingsRequestRef.current === requestId) setSaving(false);
     }
   };
 
