@@ -153,12 +153,14 @@ function MobileTextInput({
   placeholder,
   type = "text",
   rows,
+  disabled = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   type?: string;
   rows?: number;
+  disabled?: boolean;
 }) {
   const t = useTheme();
   const sharedStyle: React.CSSProperties = {
@@ -180,6 +182,7 @@ function MobileTextInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
+        disabled={disabled}
         style={{ ...sharedStyle, resize: "vertical" }}
       />
     );
@@ -190,6 +193,7 @@ function MobileTextInput({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
+      disabled={disabled}
       style={sharedStyle}
     />
   );
