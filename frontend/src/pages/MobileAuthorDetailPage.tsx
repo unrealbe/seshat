@@ -255,7 +255,9 @@ function MobileSeriesSection({
           gap: 8,
         }}
       >
-        {loadError ? (
+        {ld ? (
+          <div style={{ padding: 12, fontSize: 13, color: t.td }}>Loading series…</div>
+        ) : loadError ? (
           <div style={{ padding: 8, fontSize: 13, color: t.err }}>
             Could not refresh this series. <button type="button" onClick={() => load(true)}>Retry</button>
           </div>
@@ -302,7 +304,7 @@ export default function MobileAuthorDetailPage({
     // them rather than risking a same-ID selection in another library.
     clearSel();
     const refreshResult = await loadAStatus(undefined, true);
-    if (refreshResult === "loaded" || refreshResult === "superseded") setBooksRevision((value) => value + 1);
+    if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
     return refreshResult !== "failed";
   }, [loadAStatus, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
