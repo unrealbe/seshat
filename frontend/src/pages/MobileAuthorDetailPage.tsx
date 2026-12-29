@@ -102,6 +102,13 @@ function MobileSeriesSection({
   const load = useCallback((force = false) => {
     if (bks && !force) return;
     const requestId = ++requestIdRef.current;
+    // Hide and unselect cached books while a refresh is in flight. The
+    // page-wide Select All reads this cache, so clearing it here prevents
+    // invisible stale IDs from being included in a bulk action.
+    if (bks?.length) {
+      onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+    }
+    onBooksLoaded?.(lkey, []);
     setLd(true);
     setLoadError(false);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
@@ -176,7 +183,7 @@ function MobileSeriesSection({
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
   const quickPick =
-    selMode && bks && !loadError ? (
+    selMode && bks && !ld && !loadError ? (
       <button
         onClick={(e) => {
           e.stopPropagation();
