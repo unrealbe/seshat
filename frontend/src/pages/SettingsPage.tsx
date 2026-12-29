@@ -1,5 +1,5 @@
 // SettingsPage v4 — sidebar navigation, one section at a time.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Btn } from "../components/Btn";
 import { Spin } from "../components/Spin";
 import { MetadataSourcesPanel } from "../components/MetadataSourcesPanel";
@@ -310,10 +310,22 @@ function DesktopSettingsPage() {
   const [buildSha, setBuildSha] = useState("");
   const [missingLanguagesText, setMissingLanguagesText] = useState("");
   const [missingLanguagesInitialized, setMissingLanguagesInitialized] = useState(false);
+  const savedMessageHandled = useRef(false);
   useEffect(() => {
-    if (s && (!missingLanguagesInitialized || msg === "Saved!")) {
+    if (!s) return;
+    if (!missingLanguagesInitialized) {
       setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
       setMissingLanguagesInitialized(true);
+      return;
+    }
+    // "Saved!" can remain visible while the user starts editing again.
+    // Synchronize once on the transition into the completed-save state,
+    // not on every subsequent draft update.
+    if (msg === "Saved!" && !savedMessageHandled.current) {
+      setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
+      savedMessageHandled.current = true;
+    } else if (msg !== "Saved!") {
+      savedMessageHandled.current = false;
     }
   }, [s, missingLanguagesInitialized, msg]);
   // v2.15.0 #B / v2.15.1 — Settings page search. Renders ALL sections
