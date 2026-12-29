@@ -429,27 +429,7 @@ function MobileCredField({
 
 export default function MobileSettingsPage() {
   const t = useTheme();
-  const { s, creds, loadCreds, upd, save, saving, msg } = useSettingsDraft();
-  const [missingLanguagesText, setMissingLanguagesText] = useState("");
-  const [missingLanguagesInitialized, setMissingLanguagesInitialized] = useState(false);
-  const savedMessageHandled = useRef(false);
-  useEffect(() => {
-    if (!s) return;
-    if (!missingLanguagesInitialized) {
-      setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
-      setMissingLanguagesInitialized(true);
-      return;
-    }
-    // "Saved!" can remain visible while the user starts editing again.
-    // Synchronize once on the transition into the completed-save state,
-    // not on every subsequent draft update.
-    if (msg === "Saved!" && !savedMessageHandled.current) {
-      setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
-      savedMessageHandled.current = true;
-    } else if (msg !== "Saved!") {
-      savedMessageHandled.current = false;
-    }
-  }, [s, missingLanguagesInitialized, msg]);
+  const { s, creds, loadCreds, upd, save, saving, msg, missingLanguagesText, setMissingLanguagesText } = useSettingsDraft();
   const [testNtfyResult, setTestNtfyResult] = useState<string | null>(null);
   const [testQbitResult, setTestQbitResult] = useState<string | null>(null);
 
