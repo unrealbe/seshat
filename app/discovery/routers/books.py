@@ -357,8 +357,8 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         "b.language, s.language_preferences, a.language_preferences) = 1"
     )
     # Tracking preferences live in the shared works database, not in each
-    # library DB. JSON1 lets each library apply the same normalized-name
-    # lookup without issuing one query per author.
+    # library DB. Resolve them once and expose the normalized-name lookup as
+    # a SQLite UDF for each library query.
     tracking_clause = "missing_book_tracking_mode(a.name) IN ('both', ?)"
     where_sql = (
         f"({where_sql}) AND b.owned=0 "
@@ -366,8 +366,6 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         "AND COALESCE(s.list_missing, 1)=1 "
         f"AND {language_clause} AND {tracking_clause}"
     )
-    query_params = where_params + [global_tracking_mode]
-
     direction = "DESC" if sort_dir == "desc" else "ASC"
     order_expressions = {
         "title": ["py_lower(COALESCE(b.title, ''))"],
