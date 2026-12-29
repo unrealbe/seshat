@@ -194,8 +194,8 @@ export function MobileBookCard({
             style={{
               fontSize: s.type.caption,
               color: t.td,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
+              display: "flex",
+              minWidth: 0,
               whiteSpace: "nowrap",
             }}
           >
@@ -205,11 +205,12 @@ export function MobileBookCard({
                     const c = book.contributors!;
                     const shown = c.slice(0, 2).map((x) => x.name).join(", ");
                     const extra = c.length - Math.min(2, c.length);
-                    return extra > 0 ? `${shown} +${extra} more` : shown;
+                    return <><span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{shown}</span>{extra > 0 && <span style={{ flexShrink: 0 }}> +{extra} more</span>}</>;
                   })()
                 : book.author_name
               : book.contributors && book.contributors.length > 0
                 ? <>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
                     {book.contributors.slice(0, 2).map((contributor, index) => (
                       <span key={contributor.author_id}>
                         {index > 0 ? ", " : ""}
@@ -229,7 +230,8 @@ export function MobileBookCard({
                         </button>
                       </span>
                     ))}
-                    {book.contributors.length > 2 && ` +${book.contributors.length - 2} more`}
+                    </span>
+                    {book.contributors.length > 2 && <span style={{ flexShrink: 0 }}> +{book.contributors.length - 2} more</span>}
                   </>
                 : book.author_id != null ? (
                     <button
