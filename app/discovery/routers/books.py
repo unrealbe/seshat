@@ -405,7 +405,10 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
             "py_lower", 1, lambda value: (value or "").lower(),
         )
         library_type = library.get("content_type") or "ebook"
-        params = query_params
+        # The effective author/global preference is compared with the
+        # library currently being queried. Passing the global default here
+        # would incorrectly admit/exclude books in every library of a type.
+        params = where_params + [library_type]
 
         # The window count gives an exact total without a second full
         # predicate scan. SQLite still returns only the bounded top-K rows.
