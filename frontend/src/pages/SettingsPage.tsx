@@ -311,11 +311,11 @@ function DesktopSettingsPage() {
   const [missingLanguagesText, setMissingLanguagesText] = useState("");
   const [missingLanguagesInitialized, setMissingLanguagesInitialized] = useState(false);
   useEffect(() => {
-    if (s && !missingLanguagesInitialized) {
+    if (s && (!missingLanguagesInitialized || msg === "Saved!")) {
       setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
       setMissingLanguagesInitialized(true);
     }
-  }, [s, missingLanguagesInitialized]);
+  }, [s, missingLanguagesInitialized, msg]);
   // v2.15.0 #B / v2.15.1 — Settings page search. Renders ALL sections
   // when a search is active so a match in any section surfaces
   // without the user having to click each section first. Each SF
