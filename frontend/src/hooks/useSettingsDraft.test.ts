@@ -86,6 +86,17 @@ describe("useSettingsDraft", () => {
     expect(result.current.s).toEqual({ dry_run: true, policy_use_wedge: true });
   });
 
+  it("keeps a new incomplete language draft while Saved! remains visible", async () => {
+    const { result } = await loaded();
+    mockPatch.mockResolvedValue({});
+    serve({ missing_books_default_languages: ["en"] });
+    await act(async () => { await result.current.save(); });
+    expect(result.current.missingLanguagesText).toBe("en");
+    act(() => { result.current.setMissingLanguagesText("en,"); });
+    expect(result.current.missingLanguagesText).toBe("en,");
+    expect(result.current.msg).toBe("Saved!");
+  });
+
   it("a failed save says Error saving and keeps the draft", async () => {
     const { result } = await loaded();
     act(() => { result.current.upd("dry_run", true); });
