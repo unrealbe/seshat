@@ -6,7 +6,7 @@
 //
 // `msg` is the page's status line: "Saved!" (cleared after 3s), "Error
 // saving", or the load failure.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 
 export type SettingsDraft = Record<string, unknown>;
@@ -23,10 +23,33 @@ export function useSettingsDraft() {
   const [creds, setCreds] = useState<CredItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  const [missingLanguagesText, setMissingLanguagesText] = useState("");
+  const missingLanguagesInitialized = useRef(false);
+  const savedMessageHandled = useRef(false);
 
   useEffect(() => {
     api.get<SettingsDraft>("/v1/settings").then(setS).catch((e) => setMsg(`Error: ${e}`));
   }, []);
+
+  useEffect(() => {
+    if (!s) return;
+    const canonicalText = Array.isArray(s.missing_books_default_languages)
+      ? (s.missing_books_default_languages as string[]).join(", ")
+      : "";
+    if (!missingLanguagesInitialized.current) {
+      setMissingLanguagesText(canonicalText);
+      missingLanguagesInitialized.current = true;
+      return;
+    }
+    // Sync once after the canonical post-save reload. Subsequent edits while
+    // the Saved! status is visible must remain visible as an incomplete draft.
+    if (msg === "Saved!" && !savedMessageHandled.current) {
+      setMissingLanguagesText(canonicalText);
+      savedMessageHandled.current = true;
+    } else if (msg !== "Saved!") {
+      savedMessageHandled.current = false;
+    }
+  }, [s, msg]);
 
   const loadCreds = useCallback(() => {
     api.get<{ items: CredItem[] }>("/v1/credentials").then((r) => setCreds(r.items)).catch(() => {});
@@ -53,5 +76,5 @@ export function useSettingsDraft() {
     }
   };
 
-  return { s, creds, loadCreds, upd, save, saving, msg };
+  return { s, creds, loadCreds, upd, save, saving, msg, missingLanguagesText, setMissingLanguagesText };
 }
