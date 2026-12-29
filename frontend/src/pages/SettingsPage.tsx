@@ -1,5 +1,5 @@
 // SettingsPage v4 — sidebar navigation, one section at a time.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Btn } from "../components/Btn";
 import { Spin } from "../components/Spin";
 import { MetadataSourcesPanel } from "../components/MetadataSourcesPanel";
