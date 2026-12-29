@@ -433,11 +433,11 @@ export default function MobileSettingsPage() {
   const [missingLanguagesText, setMissingLanguagesText] = useState("");
   const [missingLanguagesInitialized, setMissingLanguagesInitialized] = useState(false);
   useEffect(() => {
-    if (s && !missingLanguagesInitialized) {
+    if (s && (!missingLanguagesInitialized || msg === "Saved!")) {
       setMissingLanguagesText(Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : "");
       setMissingLanguagesInitialized(true);
     }
-  }, [s, missingLanguagesInitialized]);
+  }, [s, missingLanguagesInitialized, msg]);
   const [testNtfyResult, setTestNtfyResult] = useState<string | null>(null);
   const [testQbitResult, setTestQbitResult] = useState<string | null>(null);
 
