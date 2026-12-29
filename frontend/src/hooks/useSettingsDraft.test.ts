@@ -92,7 +92,10 @@ describe("useSettingsDraft", () => {
     serve({ missing_books_default_languages: ["en"] });
     await act(async () => { await result.current.save(); });
     expect(result.current.missingLanguagesText).toBe("en");
-    act(() => { result.current.setMissingLanguagesText("en,"); });
+    act(() => {
+      result.current.setMissingLanguagesText("en,");
+      result.current.upd("missing_books_default_languages", ["en"]);
+    });
     expect(result.current.missingLanguagesText).toBe("en,");
     expect(result.current.msg).toBe("Saved!");
   });
