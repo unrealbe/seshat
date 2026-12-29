@@ -194,8 +194,9 @@ export function MobileBookCard({
             style={{
               fontSize: s.type.caption,
               color: t.td,
-              display: "flex",
-              minWidth: 0,
+              ...(book.contributors && book.contributors.length > 2
+                ? { display: "flex", minWidth: 0 }
+                : { overflow: "hidden", textOverflow: "ellipsis" }),
               whiteSpace: "nowrap",
             }}
           >
@@ -205,13 +206,38 @@ export function MobileBookCard({
                     const c = book.contributors!;
                     const shown = c.slice(0, 2).map((x) => x.name).join(", ");
                     const extra = c.length - Math.min(2, c.length);
-                    return <><span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{shown}</span>{extra > 0 && <span style={{ flexShrink: 0 }}> +{extra} more</span>}</>;
+                    return extra > 0
+                      ? <><span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{shown}</span><span style={{ flexShrink: 0 }}> +{extra} more</span></>
+                      : shown;
                   })()
                 : book.author_name
               : book.contributors && book.contributors.length > 0
-                ? <>
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
-                    {book.contributors.slice(0, 2).map((contributor, index) => (
+                ? book.contributors.length > 2
+                  ? <>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
+                        {book.contributors.slice(0, 2).map((contributor, index) => (
+                          <span key={contributor.author_id}>
+                            {index > 0 ? ", " : ""}
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                authorClick!(contributor.author_id, book.library_slug);
+                              }}
+                              style={{
+                                padding: 0, border: 0, background: "transparent",
+                                color: "inherit", font: "inherit", cursor: "pointer",
+                                textDecoration: "underline", textDecorationStyle: "dotted",
+                              }}
+                            >
+                              {contributor.name}
+                            </button>
+                          </span>
+                        ))}
+                      </span>
+                      <span style={{ flexShrink: 0 }}> +{book.contributors.length - 2} more</span>
+                    </>
+                  : book.contributors.slice(0, 2).map((contributor, index) => (
                       <span key={contributor.author_id}>
                         {index > 0 ? ", " : ""}
                         <button
@@ -229,10 +255,7 @@ export function MobileBookCard({
                           {contributor.name}
                         </button>
                       </span>
-                    ))}
-                    </span>
-                    {book.contributors.length > 2 && <span style={{ flexShrink: 0 }}> +{book.contributors.length - 2} more</span>}
-                  </>
+                    ))
                 : book.author_id != null ? (
                     <button
                       type="button"
