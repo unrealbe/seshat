@@ -10,7 +10,7 @@
 // out isn't sent. The shells keep the rest: view mode, grouping UI,
 // desktop's multi-select tools and its scroll position kept across an
 // action.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, slugQuery } from "../api";
 import { usePersist } from "./usePersist";
 import { HIDDEN_PATH, REASON_GROUPS, SHORT_FILTER_PATHS, hiddenCounts } from "../lib/bookFilters";
@@ -38,6 +38,7 @@ export function useBooksList({
   title, apiPath, extraParams, showFormatTabs, showOwnedFilter, sortOverride, sortDir, perPage = 60,
   showMissingFilters = false,
 }: UseBooksListOptions) {
+  const loadRequestRef = useRef(0);
   const [bks, setBks] = useState<Book[]>([]);
   const [total, setTotal] = useState(0);
   const [pg, setPg] = useState(1);
@@ -56,14 +57,18 @@ export function useBooksList({
   const showShortFilter = SHORT_FILTER_PATHS.includes(apiPath);
   const [hideShort, setHideShort] = usePersist<boolean>(`bp_${title}_hide_short`, false);
   const [reasonCounts, setReasonCounts] = useState<Record<string, number>>({});
-  const [authorFilter, setAuthorFilter] = usePersist<string>(`bp_${title}_author`, "");
-  const [seriesFilter, setSeriesFilter] = usePersist<string>(`bp_${title}_series`, "");
+  const [authorFilter, setAuthorFilterState] = usePersist<string>(`bp_${title}_author`, "");
+  const [seriesFilter, setSeriesFilterState] = usePersist<string>(`bp_${title}_series`, "");
+  const [authorFilterLibrary, setAuthorFilterLibrary] = usePersist<string>(`bp_${title}_author_library`, "");
+  const [seriesFilterLibrary, setSeriesFilterLibrary] = usePersist<string>(`bp_${title}_series_library`, "");
   const [authorOptions, setAuthorOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }[]>([]);
   const [seriesOptions, setSeriesOptions] = useState<{ id: number; name: string; missing_count: number; list_missing: number; language_preferences?: string | null; library_slug?: string | null }[]>([]);
 
   // Load filter choices independently of the paginated book list.
   // Include ignored series so the user can restore them from this page.
+  const optionsRequestRef = useRef(0);
   const refreshMissingOptions = useCallback(async () => {
+    const requestId = ++optionsRequestRef.current;
     const [authors, ignoredAuthors, series] = await Promise.all([
       api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?has_missing=true&sort=missing&sort_dir=desc",
@@ -75,13 +80,36 @@ export function useBooksList({
         "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
       ),
     ]);
+    if (requestId !== optionsRequestRef.current) return;
     const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }>();
     for (const author of [...(authors.authors ?? []), ...(ignoredAuthors.authors ?? [])]) {
       mergedAuthors.set(author.id, author);
     }
-    setAuthorOptions([...mergedAuthors.values()].sort((a, b) => a.name.localeCompare(b.name)));
-    setSeriesOptions(series.series ?? []);
-  }, []);
+    const nextAuthors = [...mergedAuthors.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const nextSeries = series.series ?? [];
+    const nextLibrarySlug = nextAuthors[0]?.library_slug ?? nextSeries[0]?.library_slug ?? "";
+    // Persisted numeric IDs are library-local. Never carry a selection
+    // into a different active library where the same ID may mean another row.
+    if (authorFilterLibrary !== nextLibrarySlug) {
+      setAuthorFilterState("");
+      setAuthorFilterLibrary(nextLibrarySlug);
+    }
+    if (seriesFilterLibrary !== nextLibrarySlug) {
+      setSeriesFilterState("");
+      setSeriesFilterLibrary(nextLibrarySlug);
+    }
+    setAuthorOptions(nextAuthors);
+    setSeriesOptions(nextSeries);
+  }, [authorFilterLibrary, seriesFilterLibrary, setAuthorFilterLibrary, setSeriesFilterLibrary, setAuthorFilterState, setSeriesFilterState]);
+
+  const setAuthorFilter = (value: string) => {
+    setAuthorFilterState(value);
+    if (value) setAuthorFilterLibrary(authorOptions.find((item) => String(item.id) === value)?.library_slug ?? "");
+  };
+  const setSeriesFilter = (value: string) => {
+    setSeriesFilterState(value);
+    if (value) setSeriesFilterLibrary(seriesOptions.find((item) => String(item.id) === value)?.library_slug ?? "");
+  };
 
   useEffect(() => {
     if (!showMissingFilters) return;
@@ -95,6 +123,7 @@ export function useBooksList({
 
   const load = useCallback(
     (page: number = 1, signal?: AbortSignal) => {
+      const requestId = ++loadRequestRef.current;
       setLd(true);
       const init: Record<string, string> = { search: q, sort: sortParam };
       if (sortDir !== undefined) init.sort_dir = sortDir;
@@ -122,13 +151,14 @@ export function useBooksList({
       return api
         .get<BooksResponse>(`${apiPath}?${p}`, signal)
         .then((d) => {
+          if (requestId !== loadRequestRef.current) return;
           setBks(d.books);
           setTotal(d.total ?? d.books.length);
           setPg(page);
           setLd(false);
         })
         .catch((e) => {
-          if (!api.isAbort(e)) setLd(false);
+          if (requestId === loadRequestRef.current && !api.isAbort(e)) setLd(false);
         });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,34 +173,40 @@ export function useBooksList({
     return () => c.abort();
   }, [load]);
 
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; }, [load]);
+
   const totalPages = Math.max(1, Math.ceil(total / perPage));
+
+  const refreshAfterMutation = async () => {
+    // The preference/visibility write is already committed. An options
+    // refresh failure must not prevent the book list from reflecting it.
+    try { await refreshMissingOptions(); } catch { /* list refresh still runs */ }
+    await loadRef.current(1);
+  };
 
   /** Turn the existing per-author Missing Books switch on or off. */
   const toggleAuthorListMissing = async (authorId: number, on: boolean, slug?: string | null) => {
     await api.put(`/discovery/authors/${authorId}/list-missing${slugQuery(slug)}`, { on });
-    await refreshMissingOptions();
-    await load(1);
+    await refreshAfterMutation();
   };
 
   /** Ignore or restore a whole series; only series_off rows are restored. */
   const toggleSeriesListMissing = async (seriesId: number, on: boolean, slug?: string | null) => {
     await api.put(`/discovery/series/${seriesId}/list-missing${slugQuery(slug)}`, { on });
-    await refreshMissingOptions();
-    await load(1);
+    await refreshAfterMutation();
   };
 
   /** Set an author override; null inherits global defaults and [] allows all. */
-  const setAuthorLanguagePreferences = async (authorId: number, languages: string[] | null) => {
-    await api.put(`/discovery/authors/${authorId}/language-preferences`, { languages });
-    await refreshMissingOptions();
-    await load(1);
+  const setAuthorLanguagePreferences = async (authorId: number, languages: string[] | null, slug?: string | null) => {
+    await api.put(`/discovery/authors/${authorId}/language-preferences${slugQuery(slug)}`, { languages });
+    await refreshAfterMutation();
   };
 
   /** Set a series override; null inherits its author's preference and [] allows all. */
-  const setSeriesLanguagePreferences = async (seriesId: number, languages: string[] | null) => {
-    await api.put(`/discovery/series/${seriesId}/language-preferences`, { languages });
-    await refreshMissingOptions();
-    await load(1);
+  const setSeriesLanguagePreferences = async (seriesId: number, languages: string[] | null, slug?: string | null) => {
+    await api.put(`/discovery/series/${seriesId}/language-preferences${slugQuery(slug)}`, { languages });
+    await refreshAfterMutation();
   };
 
   /** Hide / unhide / dismiss / delete a book, then reload the current page. */

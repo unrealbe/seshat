@@ -757,3 +757,59 @@ class TestEmptySeriesFilter:
         r = await client.get("/api/discovery/series?has_missing=true")
         ids = {s["id"] for s in r.json()["series"]}
         assert ids == {901}
+
+
+async def test_series_list_missing_preserves_existing_filter_and_show_reasons(client):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        # Keep explicit visibility/filter classifications when the series
+        # switch is disabled; only unclassified missing rows get series_off.
+        await db.execute(
+            "UPDATE books SET hidden_reason = 'comic' WHERE id = 1"
+        )
+        await db.execute(
+            "INSERT INTO books (id, title, series_id, owned, hidden, hidden_reason) "
+            "VALUES (3, 'Explicitly shown', 900, 0, 0, 'shown')"
+        )
+        await db.execute(
+            "INSERT INTO books (id, title, series_id, owned, hidden, hidden_reason) "
+            "VALUES (4, 'Ordinary missing', 900, 0, 0, NULL)"
+        )
+        await db.execute(
+            "INSERT INTO book_authors (book_id, author_id, position, role) VALUES "
+            "(3, 101, 0, 'author'), (4, 101, 0, 'author')"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    off = await client.put("/api/discovery/series/900/list-missing", json={"on": False})
+    assert off.status_code == 200
+
+    db = await get_db()
+    try:
+        rows = await (await db.execute(
+            "SELECT id, hidden, hidden_reason FROM books WHERE id IN (1, 3, 4) ORDER BY id"
+        )).fetchall()
+        state = {row["id"]: (row["hidden"], row["hidden_reason"]) for row in rows}
+        assert state[1] == (0, "comic")
+        assert state[3] == (0, "shown")
+        assert state[4] == (1, "series_off")
+    finally:
+        await db.close()
+
+    on = await client.put("/api/discovery/series/900/list-missing", json={"on": True})
+    assert on.status_code == 200
+    db = await get_db()
+    try:
+        rows = await (await db.execute(
+            "SELECT id, hidden, hidden_reason FROM books WHERE id IN (1, 3, 4) ORDER BY id"
+        )).fetchall()
+        state = {row["id"]: (row["hidden"], row["hidden_reason"]) for row in rows}
+        assert state[1] == (0, "comic")
+        assert state[3] == (0, "shown")
+        assert state[4] == (0, None)
+    finally:
+        await db.close()

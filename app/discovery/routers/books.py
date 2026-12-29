@@ -344,9 +344,9 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         ))
 
     preferences = await list_preferences()
-    tracking_json = json.dumps({
+    tracking_by_author = {
         pref.normalized_name: pref.tracking_mode for pref in preferences
-    }, ensure_ascii=False)
+    }
     global_tracking_mode = _global_default()
 
     # Series override > author override > global default. The cached SQLite
@@ -357,21 +357,15 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         "b.language, s.language_preferences, a.language_preferences) = 1"
     )
     # Tracking preferences live in the shared works database, not in each
-    # library DB. JSON1 lets each library apply the same normalized-name
-    # lookup without issuing one query per author.
-    tracking_clause = (
-        "COALESCE((SELECT tracking.value FROM json_each(?) AS tracking "
-        "WHERE tracking.key = normalize_author(a.name)), ?) "
-        "IN ('both', ?)"
-    )
+    # library DB. Resolve them once and expose the normalized-name lookup as
+    # a SQLite UDF for each library query.
+    tracking_clause = "missing_book_tracking_mode(a.name) IN ('both', ?)"
     where_sql = (
         f"({where_sql}) AND b.owned=0 "
         "AND COALESCE(b.is_unreleased, 0)=0 "
         "AND COALESCE(s.list_missing, 1)=1 "
         f"AND {language_clause} AND {tracking_clause}"
     )
-    query_params = where_params + [tracking_json, global_tracking_mode]
-
     direction = "DESC" if sort_dir == "desc" else "ASC"
     order_expressions = {
         "title": ["py_lower(COALESCE(b.title, ''))"],
@@ -382,7 +376,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         "series": [
             "CASE WHEN COALESCE(s.name, '') = '' THEN 1 ELSE 0 END",
             "py_lower(COALESCE(s.name, ''))",
-            "COALESCE(b.series_index, 0.0)",
+            "COALESCE(NULLIF(b.series_index, ''), 0.0)",
             "py_lower(COALESCE(b.title, ''))",
         ],
         "date": ["COALESCE(b.pub_date, '')"],
@@ -399,13 +393,20 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         # Unicode lowercasing and the None/empty fallbacks in SORT_KEYS.
         await db.create_function("normalize_author", 1, normalize_author)
         await db.create_function(
+            "missing_book_tracking_mode", 1,
+            lambda name: tracking_by_author.get(normalize_author(name), global_tracking_mode),
+        )
+        await db.create_function(
             "missing_book_language_allowed", 3, sql_language_allowed,
         )
         await db.create_function(
             "py_lower", 1, lambda value: (value or "").lower(),
         )
         library_type = library.get("content_type") or "ebook"
-        params = query_params + [library_type]
+        # The effective author/global preference is compared with the
+        # library currently being queried. Passing the global default here
+        # would incorrectly admit/exclude books in every library of a type.
+        params = where_params + [library_type]
 
         # The window count gives an exact total without a second full
         # predicate scan. SQLite still returns only the bounded top-K rows.
@@ -445,11 +446,18 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
         if slug:
             page_by_library.setdefault(slug, []).append(book)
     for slug, page_books in page_by_library.items():
-        db = await get_db(slug)
+        db = None
         try:
+            db = await get_db(slug)
             await attach_contributors(db, page_books)
+        except Exception:
+            # Contributor metadata is an enrichment step. A damaged or
+            # temporarily unavailable library must not fail the complete
+            # cross-library Missing Books page.
+            logger.exception("Could not load contributors for library %s", slug)
         finally:
-            await db.close()
+            if db is not None:
+                await db.close()
 
     return {
         "books": window, "total": total,

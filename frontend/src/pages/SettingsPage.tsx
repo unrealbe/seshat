@@ -300,7 +300,7 @@ export default function SettingsPage() {
 
 function DesktopSettingsPage() {
   const t = useTheme();
-  const { s, creds, loadCreds, upd, save, saving, msg } = useSettingsDraft();
+  const { s, creds, loadCreds, upd, save, saving, msg, missingLanguagesText, setMissingLanguagesText } = useSettingsDraft();
   const [section, setSection] = useState("pipeline");
   const [editingUploaders, setEditingUploaders] = useState(false);
   const [uploadersText, setUploadersText] = useState("");
@@ -838,8 +838,13 @@ function DesktopSettingsPage() {
           </SF>
           <SF label="Missing Books default languages" desc="Comma-separated ISO language codes (for example en,nl). Empty means all languages. Per-author and per-series settings override this default. Unknown book languages always remain visible.">
             <input
-              value={Array.isArray(s.missing_books_default_languages) ? (s.missing_books_default_languages as string[]).join(", ") : ""}
-              onChange={e => upd("missing_books_default_languages", e.target.value.split(",").map(v => v.trim().toLowerCase()).filter(Boolean))}
+              value={missingLanguagesText}
+              disabled={saving}
+              onChange={e => {
+                const value = e.target.value;
+                setMissingLanguagesText(value);
+                upd("missing_books_default_languages", value.split(",").map(v => v.trim().toLowerCase()).filter(Boolean));
+              }}
               placeholder="en, nl"
               style={{ ...nist, width: 180 }}
             />

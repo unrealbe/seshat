@@ -10,7 +10,7 @@
 // Data-fetching is duplicated from the desktop page rather than
 // shared via a hook. Kept additive while we iterate; eligible for
 // a useBooksPageData() extraction in a follow-up.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { NavFn } from "../types";
 import { api } from "../api";
 import { useTheme } from "../theme";
@@ -85,6 +85,7 @@ export default function MobileBooksPage({
   const [selMode, setSelMode] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  useEffect(() => { setSelected(new Set()); setSelMode(false); }, [apiPath, showFormatTabs, showMissingFilters]);
   const toggleSelected = (id: number) => setSelected((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id);
@@ -100,7 +101,9 @@ export default function MobileBooksPage({
     setBulkBusy(true);
     try {
       const endpoint = restoring ? "/discovery/books/bulk-unhide" : "/discovery/books/bulk-hide";
-      const result = await api.post<{ count?: number; error?: string }>(endpoint, {
+      const selectedSlug = bks.find((book) => selected.has(book.id))?.library_slug;
+      const slugQuery = selectedSlug ? `?slug=${encodeURIComponent(selectedSlug)}` : "";
+      const result = await api.post<{ count?: number; error?: string }>(`${endpoint}${slugQuery}`, {
         book_ids: [...selected],
       });
       if (result.error) throw new Error(result.error);
@@ -307,7 +310,7 @@ export default function MobileBooksPage({
                 if (raw === null) return;
                 const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
                 try {
-                  await setAuthorLanguagePreferences(selectedMissingAuthor.id, languages);
+                  await setAuthorLanguagePreferences(selectedMissingAuthor.id, languages, selectedMissingAuthor.library_slug);
                   toast.success("Author language preference saved");
                 } catch (e) {
                   toast.error((e as Error).message || "Could not save language preference");
@@ -367,7 +370,7 @@ export default function MobileBooksPage({
                 if (raw === null) return;
                 const languages = raw.trim().toLowerCase() === "inherit" ? null : raw.split(",").map((v) => v.trim()).filter(Boolean);
                 try {
-                  await setSeriesLanguagePreferences(selectedMissingSeries.id, languages);
+                  await setSeriesLanguagePreferences(selectedMissingSeries.id, languages, selectedMissingSeries.library_slug);
                   toast.success("Series language preference saved");
                 } catch (e) {
                   toast.error((e as Error).message || "Could not save language preference");
@@ -505,7 +508,7 @@ export default function MobileBooksPage({
         }}
       >
         {bks.map((b) => (
-          selMode ? (
+          selMode && canBulkSelect ? (
             <div key={b.id} style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
               <input
                 type="checkbox"

@@ -42,7 +42,12 @@ describe("Settings sections (desktop)", () => {
       // assert the new control directly instead of pinning the whole section
       // to a large markup snapshot.
       expect(r.getByText("Missing Books default languages")).toBeTruthy();
-      expect(r.getByPlaceholderText("en, nl")).toBeTruthy();
+      const languageInput = r.getByPlaceholderText("en, nl") as HTMLInputElement;
+      expect(languageInput).toBeTruthy();
+      act(() => fireEvent.change(languageInput, { target: { value: "en," } }));
+      expect(languageInput.value).toBe("en,");
+      act(() => fireEvent.change(languageInput, { target: { value: "en, nl" } }));
+      expect(languageInput.value).toBe("en, nl");
     } else {
       expectRendered(r, label);
     }
@@ -80,6 +85,10 @@ describe("Settings sections (phone)", () => {
     for (const h of headers) await click(r, h);
     // The expanded Author Scanning section exposes the new language control.
     expect(r.getByText("Missing Books default languages")).toBeTruthy();
-    expect(r.getByPlaceholderText("en, nl")).toBeTruthy();
+    const languageInput = r.getByPlaceholderText("en, nl") as HTMLInputElement;
+    act(() => fireEvent.change(languageInput, { target: { value: "en," } }));
+    expect(languageInput.value).toBe("en,");
+    act(() => fireEvent.change(languageInput, { target: { value: "en, nl" } }));
+    expect(languageInput.value).toBe("en, nl");
   }, 30_000);
 });

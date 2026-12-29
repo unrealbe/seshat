@@ -127,6 +127,7 @@ function IS({
   const t = useTheme();
   const [ld, setLd] = useState(false);
   const [bks, setBks] = useState<Book[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const requestIdRef = useRef(0);
   const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
@@ -155,7 +156,14 @@ function IS({
   const load = (force = false) => {
     if (bks && !force) return;
     const requestId = ++requestIdRef.current;
+    // A refresh hides the cached cards. Remove their IDs from both the
+    // page-wide selection and lazy-series cache until fresh data arrives.
+    if (bks?.length) {
+      onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+    }
+    onBooksLoaded?.(lkey, []);
     setLd(true);
+    setLoadError(false);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     // Owner sees the whole series; an incidental guest sees only their
     // own entries — fetched via the now-contributor-aware
@@ -176,7 +184,14 @@ function IS({
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
       .catch(() => {
-        if (requestIdRef.current === requestId) setLd(false);
+        if (requestIdRef.current === requestId) {
+          if (bks?.length) {
+            onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+          }
+          onBooksLoaded?.(lkey, []);
+          setLoadError(true);
+          setLd(false);
+        }
       });
   };
 
@@ -278,7 +293,7 @@ function IS({
   const allSelected =
     allBookIds.length > 0 && selectedHere === allBookIds.length;
   const quickPick =
-    selMode && bks ? (
+    selMode && bks && !ld && !loadError ? (
       <button
         onClick={() => {
           if (allSelected) onDeselectMany && onDeselectMany(allBookIds);
@@ -326,6 +341,10 @@ function IS({
     >
       {ld ? (
         <Load />
+      ) : loadError ? (
+        <div style={{ padding: 12, color: t.err, fontSize: 12 }}>
+          Could not refresh this series. <button type="button" onClick={() => load(true)}>Retry</button>
+        </div>
       ) : bks ? (
         <>
           {vm === "list" ? (

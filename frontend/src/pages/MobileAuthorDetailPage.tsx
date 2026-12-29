@@ -83,6 +83,7 @@ function MobileSeriesSection({
   const t = useTheme();
   const [bks, setBks] = useState<Book[] | null>(null);
   const [ld, setLd] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const requestIdRef = useRef(0);
   const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
@@ -101,7 +102,15 @@ function MobileSeriesSection({
   const load = useCallback((force = false) => {
     if (bks && !force) return;
     const requestId = ++requestIdRef.current;
+    // Hide and unselect cached books while a refresh is in flight. The
+    // page-wide Select All reads this cache, so clearing it here prevents
+    // invisible stale IDs from being included in a bulk action.
+    if (bks?.length) {
+      onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+    }
+    onBooksLoaded?.(lkey, []);
     setLd(true);
+    setLoadError(false);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     const url = isOwner
       ? `/discovery/series/${series.id}${qs}`
@@ -117,7 +126,17 @@ function MobileSeriesSection({
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
       .catch(() => {
-        if (requestIdRef.current === requestId) setLd(false);
+        if (requestIdRef.current === requestId) {
+          // A failed refresh means the cached books are no longer safe
+          // to use for bulk selection. Drop them from both selection and
+          // the page-wide lazy-series cache until a successful retry.
+          if (bks?.length) {
+            onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+          }
+          onBooksLoaded?.(lkey, []);
+          setLoadError(true);
+          setLd(false);
+        }
       });
   }, [series.id, librarySlug, bks, lkey, onBooksLoaded, onDeselectMany, isOwner, authorId]);
 
@@ -164,7 +183,7 @@ function MobileSeriesSection({
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
   const quickPick =
-    selMode && bks ? (
+    selMode && bks && !ld && !loadError ? (
       <button
         onClick={(e) => {
           e.stopPropagation();
@@ -250,7 +269,13 @@ function MobileSeriesSection({
           gap: 8,
         }}
       >
-        {bks?.map((b) => (
+        {ld ? (
+          <div style={{ padding: 12, fontSize: 13, color: t.td }}>Loading series…</div>
+        ) : loadError ? (
+          <div style={{ padding: 8, fontSize: 13, color: t.err }}>
+            Could not refresh this series. <button type="button" onClick={() => load(true)}>Retry</button>
+          </div>
+        ) : bks?.map((b) => (
           <MobileBookCard
             key={b.id}
             book={b}
@@ -264,9 +289,6 @@ function MobileSeriesSection({
           />
         ))}
       </div>
-      {ld && bks === null && (
-        <div style={{ padding: 8, fontSize: 13, color: "#888" }}>Loading…</div>
-      )}
     </MobileSection>
   );
 }

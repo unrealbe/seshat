@@ -146,6 +146,69 @@ describe("useBooksList", () => {
     ));
   });
 
+
+  it("ignores an older filter-options response after a newer response and selection", async () => {
+    type Reply = { authors?: { id: number; name: string; missing_count: number; list_missing: number; library_slug: string }[]; series?: { id: number; name: string; missing_count: number; list_missing: number; library_slug: string }[] };
+    const deferred = <T,>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((done) => { resolve = done; });
+      return { promise, resolve };
+    };
+    const groups = Array.from({ length: 2 }, () => [
+      deferred<Reply>(), deferred<Reply>(), deferred<Reply>(),
+    ]);
+    let optionCalls = 0;
+    mockGet.mockImplementation((url: string) => {
+      if (url.startsWith("/discovery/authors?has_missing=true")) {
+        const group = Math.floor(optionCalls / 3);
+        return groups[group][0].promise;
+      }
+      if (url.startsWith("/discovery/authors?list_missing=false")) {
+        const group = Math.floor(optionCalls / 3);
+        return groups[group][1].promise;
+      }
+      if (url.startsWith("/discovery/series?")) {
+        const group = Math.floor(optionCalls / 3);
+        optionCalls += 3;
+        return groups[group][2].promise;
+      }
+      return Promise.resolve({ books: [], total: 0 });
+    });
+    mockPut.mockResolvedValue({ on: false, hidden: 0 });
+
+    const { result } = renderHook(() => useBooksList({
+      ...base, showFormatTabs: false, showMissingFilters: true,
+    }));
+    await waitFor(() => expect(optionCalls).toBe(3));
+
+    await act(async () => {
+      void result.current.toggleAuthorListMissing(12, false);
+    });
+    await waitFor(() => expect(optionCalls).toBe(6));
+
+    const libraryOptions = {
+      authors: [{ id: 12, name: "Author One", missing_count: 2, list_missing: 1, library_slug: "ebooks" }],
+      ignored: { authors: [] },
+      series: { series: [{ id: 34, name: "Series One", missing_count: 1, list_missing: 1, library_slug: "ebooks" }] },
+    };
+    await act(async () => {
+      groups[1][0].resolve({ authors: libraryOptions.authors });
+      groups[1][1].resolve(libraryOptions.ignored);
+      groups[1][2].resolve(libraryOptions.series);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.authorOptions).toHaveLength(1));
+    act(() => result.current.setAuthorFilter("12"));
+
+    await act(async () => {
+      groups[0][0].resolve({ authors: libraryOptions.authors });
+      groups[0][1].resolve(libraryOptions.ignored);
+      groups[0][2].resolve(libraryOptions.series);
+      await Promise.resolve();
+    });
+    expect(result.current.authorFilter).toBe("12");
+  });
+
   it("keeps search / sort / filters per page title", async () => {
     const a = renderHook(() => useBooksList(base));
     await waitFor(() => expect(a.result.current.ld).toBe(false));
