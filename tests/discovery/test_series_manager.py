@@ -29,10 +29,12 @@ async def discovery_db(tmp_path, monkeypatch):
 async def client(discovery_db):
     from app.discovery.routers import books as books_router
     from app.discovery.routers import series as series_router
+    from app.discovery.routers import suggestions as suggestions_router
 
     app = FastAPI()
     app.include_router(series_router.router)
     app.include_router(books_router.router)
+    app.include_router(suggestions_router.router)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:
@@ -1014,3 +1016,41 @@ async def test_demote_reconciles_series_off_books_into_enabled_author_rows(clien
     assert response.status_code == 200
     new_id = response.json()["new_series_ids"][0]
     assert (await _book_visibility()) == (new_id, 0, None)
+
+
+@pytest.mark.parametrize("author_off", [False, True])
+async def test_applying_series_suggestion_reconciles_series_off_book(client, author_off):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+        if author_off:
+            await db.execute("UPDATE authors SET list_missing = 0 WHERE id = 101")
+        await db.execute(
+            "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+        )
+        await db.execute(
+            """
+            INSERT INTO book_series_suggestions (
+                id, book_id, suggested_series_name, suggested_series_index,
+                sources_agreeing, current_series_name, current_series_index,
+                status, created_at
+            ) VALUES (1, 1, NULL, NULL, '[]', 'Halo', 1.0, 'pending', 1.0)
+            """
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.post("/api/discovery/series-suggestions/1/apply")
+    assert response.status_code == 200
+    db = await get_db()
+    try:
+        row = await (await db.execute(
+            "SELECT series_id, hidden, hidden_reason FROM books WHERE id = 1"
+        )).fetchone()
+        expected = (None, 1, "author_off") if author_off else (None, 0, None)
+        assert tuple(row) == expected
+    finally:
+        await db.close()
