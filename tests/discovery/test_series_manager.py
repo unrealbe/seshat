@@ -373,6 +373,37 @@ class TestMembership:
         finally:
             await db.close()
 
+    @pytest.mark.parametrize("operation", ["detach", "delete"])
+    async def test_detaching_series_off_book_preserves_author_exclusion(self, client, operation):
+        await _seed()
+        from app.discovery.database import get_db
+        db = await get_db()
+        try:
+            await db.execute("UPDATE authors SET list_missing = 0 WHERE id = 101")
+            await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+            await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+        url = (
+            "/api/discovery/series/900/books/1"
+            if operation == "detach"
+            else "/api/discovery/series/900"
+        )
+        r = await (client.delete(url))
+        assert r.status_code == 200
+        db = await get_db()
+        try:
+            row = await (await db.execute(
+                "SELECT series_id, hidden, hidden_reason FROM books WHERE id = 1"
+            )).fetchone()
+            assert tuple(row) == (None, 1, "author_off")
+        finally:
+            await db.close()
+
     async def test_remove_404_if_not_member(self, client):
         await _seed()
         # book 2 is on series 901, not 900.
