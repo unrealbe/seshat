@@ -14,7 +14,7 @@ describe.each<Viewport>(["desktop", "phone"])("Books page (%s)", (viewport) => {
       <BooksPage title="Missing" apiPath="/discovery/missing" showFormatTabs={false} />,
       { viewport, routes: booksRoutes },
     );
-    expect(r.getByText(/books$/)).toBeInTheDocument();
+    expect(r.getByText(/^books$/).textContent).toBe("books");
     expect(r.queryByText(/audiobooks$/)).toBeNull();
   });
 
