@@ -82,11 +82,18 @@ export function useBooksList({
     ]);
     const allSeries = [...(firstSeriesPage.series ?? [])];
     const seriesTotal = firstSeriesPage.total ?? allSeries.length;
+    // Pin every page to the library selected by the first response. The
+    // active library can change in another tab while this pagination runs.
+    const seriesLibrarySlug = firstSeriesPage.series?.[0]?.library_slug
+      ?? authors.authors?.[0]?.library_slug
+      ?? ignoredAuthors.authors?.[0]?.library_slug
+      ?? "";
     // The endpoint caps one response at 10,000 rows. Fetch further pages
     // so the Missing Books filter can select every series in large libraries.
     for (let offset = allSeries.length; offset < seriesTotal; offset += 10000) {
+      const slugParam = seriesLibrarySlug ? `&slug=${encodeURIComponent(seriesLibrarySlug)}` : "";
       const page = await api.get<{ series: typeof allSeries; total?: number }>(
-        `/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=${offset}`,
+        `/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=${offset}${slugParam}`,
       );
       allSeries.push(...(page.series ?? []));
       if (!page.series?.length) break;
