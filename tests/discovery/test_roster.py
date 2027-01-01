@@ -193,6 +193,19 @@ async def _seed(owned_pairs):
         await db.close()
 
 
+async def test_transaction_local_roster_is_not_published_to_shared_cache(discovery_db):
+    from app.discovery.database import get_db
+    from app.discovery import roster as roster_mod
+
+    db = await get_db()
+    try:
+        roster_mod.invalidate("test")
+        await roster_mod.load_roster(db, "test", force=True, cache=False)
+        assert "test" not in roster_mod._CACHE
+    finally:
+        await db.close()
+
+
 async def test_load_roster_owned_half(discovery_db):
     from app.discovery.database import get_db
     from app.discovery.roster import load_roster
