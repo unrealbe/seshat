@@ -31,7 +31,7 @@ import { GoodreadsAuthorCacheStatusBadge } from "../components/GoodreadsAuthorCa
 import { useViewport } from "../hooks/useViewport";
 import { useAuthorScans } from "../hooks/useAuthorScans";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
-import { useAuthorDetail } from "../hooks/useAuthorDetail";
+import { authorDetailKey, useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
 import { bookSelectionKey } from "../lib/bookSelection";
 import { usePenNames } from "../hooks/usePenNames";
@@ -553,8 +553,8 @@ function DesktopAuthorDetailPage({
 }: AuthorDetailPageProps) {
   const t = useTheme();
   const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
-  const currentAuthorKeyRef = useRef(`${authorIdNum}:${authorSlug ?? ""}`);
-  currentAuthorKeyRef.current = `${authorIdNum}:${authorSlug ?? ""}`;
+  const currentAuthorKeyRef = useRef(authorDetailKey(authorIdNum, authorSlug));
+  currentAuthorKeyRef.current = authorDetailKey(authorIdNum, authorSlug);
   const [clearing, setClearing] = useState(false);
   const [vm, setVm] = usePersist<ViewMode>("adp_vm", "grid");
   const [rk, setRk] = useState(0);
