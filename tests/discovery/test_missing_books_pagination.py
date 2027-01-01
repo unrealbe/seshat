@@ -142,6 +142,8 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
     author = await _author("Series Switch Author")
     sid = await _series("Series Switch")
     visible = await _book("Visible missing", author, series_id=sid)
+    shown = await _book("Explicitly shown", author, series_id=sid)
+    await _q("UPDATE books SET hidden_reason='shown' WHERE id=?", (shown,))
     owned = await _book("Owned copy", author, series_id=sid, owned=1)
     manual = await _book("Manually hidden", author, series_id=sid)
     await _q("UPDATE books SET hidden=1 WHERE id=?", (manual,))
@@ -160,6 +162,11 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
     assert (await _q(
         "SELECT hidden, hidden_reason FROM books WHERE id=?", (manual,),
     ))[0] == (1, None)
+    assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (shown,),
+    ))[0] == (0, "shown")
+    # Explicitly shown books remain eligible even while the series switch is off.
+    assert (await _missing(series_id=sid))["total"] == 1
     assert (await _q(
         "SELECT hidden, hidden_reason FROM books WHERE id=?", (owned,),
     ))[0] == (0, None)
