@@ -50,7 +50,7 @@ describe("useBooksList", () => {
     });
     const { result } = renderHook(() => useBooksList({ ...base, showMissingFilters: true }));
     await waitFor(() => expect(result.current.seriesOptions).toHaveLength(10001));
-    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=10000");
+    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=10000&slug=ebooks");
     expect(result.current.seriesOptions[10000].id).toBe(10001);
   });
 
