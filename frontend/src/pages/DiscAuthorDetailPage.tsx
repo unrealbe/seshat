@@ -553,6 +553,8 @@ function DesktopAuthorDetailPage({
 }: AuthorDetailPageProps) {
   const t = useTheme();
   const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const currentAuthorKeyRef = useRef(`${authorIdNum}:${authorSlug ?? ""}`);
+  currentAuthorKeyRef.current = `${authorIdNum}:${authorSlug ?? ""}`;
   const [clearing, setClearing] = useState(false);
   const [vm, setVm] = usePersist<ViewMode>("adp_vm", "grid");
   const [rk, setRk] = useState(0);
@@ -1489,17 +1491,22 @@ function DesktopAuthorDetailPage({
         booksRevision={booksRevision}
         switchRevision={switchRevision}
         onListMissingChanged={async () => {
+          const operationAuthorKey = currentAuthorKeyRef.current;
           // Membership changes invalidate page-wide numeric selections; clear
           // them rather than risking a same-ID selection in another library.
           clearSel();
           const refreshResult = await loadAStatus(undefined, true);
-          // The switch write has already succeeded. Always invalidate the
-          // series-book snapshot; refresh the switch's server snapshot only
-          // when the detail read completed, so a failed read cannot overwrite
-          // the acknowledged PUT value with stale initialOn data.
-          setBooksRevision((value) => value + 1);
-          if (refreshResult === "loaded") {
-            setSwitchRevision((value) => value + 1);
+          // A late completion for a previous author must not invalidate the
+          // newly displayed author's selections or series snapshots.
+          if (currentAuthorKeyRef.current === operationAuthorKey) {
+            // The switch write has already succeeded. Always invalidate the
+            // series-book snapshot for this author, even if its detail refresh
+            // failed or was superseded. Only a loaded read refreshes the
+            // switch's server snapshot.
+            setBooksRevision((value) => value + 1);
+            if (refreshResult === "loaded") {
+              setSwitchRevision((value) => value + 1);
+            }
           }
           return refreshResult !== "failed";
         }}
