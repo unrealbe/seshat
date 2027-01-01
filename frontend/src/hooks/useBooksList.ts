@@ -69,24 +69,35 @@ export function useBooksList({
   const optionsRequestRef = useRef(0);
   const refreshMissingOptions = useCallback(async () => {
     const requestId = ++optionsRequestRef.current;
-    const [authors, ignoredAuthors, series] = await Promise.all([
+    const [authors, ignoredAuthors, firstSeriesPage] = await Promise.all([
       api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?has_missing=true&sort=missing&sort_dir=desc",
       ),
       api.get<{ authors: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
         "/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc",
       ),
-      api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[] }>(
-        "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000",
+      api.get<{ series: { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null }[]; total?: number }>(
+        "/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=0",
       ),
     ]);
+    const allSeries = [...(firstSeriesPage.series ?? [])];
+    const seriesTotal = firstSeriesPage.total ?? allSeries.length;
+    // The endpoint caps one response at 10,000 rows. Fetch further pages
+    // so the Missing Books filter can select every series in large libraries.
+    for (let offset = allSeries.length; offset < seriesTotal; offset += 10000) {
+      const page = await api.get<{ series: typeof allSeries; total?: number }>(
+        `/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=${offset}`,
+      );
+      allSeries.push(...(page.series ?? []));
+      if (!page.series?.length) break;
+    }
     if (requestId !== optionsRequestRef.current) return;
     const mergedAuthors = new Map<number, { id: number; name: string; missing_count: number; list_missing: number; library_slug?: string | null; language_preferences?: string | null }>();
     for (const author of [...(authors.authors ?? []), ...(ignoredAuthors.authors ?? [])]) {
       mergedAuthors.set(author.id, author);
     }
     const nextAuthors = [...mergedAuthors.values()].sort((a, b) => a.name.localeCompare(b.name));
-    const nextSeries = series.series ?? [];
+    const nextSeries = allSeries;
     const nextLibrarySlug = nextAuthors[0]?.library_slug ?? nextSeries[0]?.library_slug ?? "";
     // Persisted numeric IDs are library-local. Never carry a selection
     // into a different active library where the same ID may mean another row.
