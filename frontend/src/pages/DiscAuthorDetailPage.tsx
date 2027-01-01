@@ -98,6 +98,7 @@ interface ISProps extends SectionSharedProps {
   onBooksLoaded?: (key: string, books: Book[]) => void;
   onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
   booksRevision?: number;
+  switchRevision?: number;
   // v3.0.0 Phase 7 — nav for the guest "N of M" pill + clickable byline names.
   onNav: NavFn;
 }
@@ -122,6 +123,7 @@ function IS({
   onBooksLoaded,
   onListMissingChanged,
   booksRevision = 0,
+  switchRevision = 0,
   onNav,
 }: ISProps) {
   const t = useTheme();
@@ -332,7 +334,7 @@ function IS({
               slug={librarySlug}
               seriesName={series.name}
               initialOn={series.list_missing}
-              refreshRevision={booksRevision}
+              refreshRevision={switchRevision}
               onChanged={onListMissingChanged}
             />
           </>
@@ -555,6 +557,7 @@ function DesktopAuthorDetailPage({
   const [vm, setVm] = usePersist<ViewMode>("adp_vm", "grid");
   const [rk, setRk] = useState(0);
   const [booksRevision, setBooksRevision] = useState(0);
+  const [switchRevision, setSwitchRevision] = useState(0);
   const { sb, sbClosing, closeSb, toggleSb } = useBookSidebar();
   const [allCol, setAllCol] = useState(false);
   const mamOn = useMamEnabled();
@@ -1484,6 +1487,7 @@ function DesktopAuthorDetailPage({
         onBooksLoaded={onBooksLoaded}
         onNav={onNav}
         booksRevision={booksRevision}
+        switchRevision={switchRevision}
         onListMissingChanged={async () => {
           // Membership changes invalidate page-wide numeric selections; clear
           // them rather than risking a same-ID selection in another library.
@@ -1493,6 +1497,9 @@ function DesktopAuthorDetailPage({
           // switch snapshots even if the author-detail refresh failed or was
           // superseded, so stale cached books cannot look like the saved state.
           setBooksRevision((value) => value + 1);
+          if (refreshResult === "loaded") {
+            setSwitchRevision((value) => value + 1);
+          }
           return refreshResult !== "failed";
         }}
       />
@@ -1608,6 +1615,7 @@ function PerLibraryBlocks({
   onNav,
   onListMissingChanged,
   booksRevision,
+  switchRevision,
 }: {
   a: AuthorDetail;
   fmtTab: string;
@@ -1627,6 +1635,7 @@ function PerLibraryBlocks({
   onNav: NavFn;
   onListMissingChanged: () => void | boolean | Promise<void | boolean>;
   booksRevision: number;
+  switchRevision: number;
 }) {
   const crossLib = a.cross_library || {};
   const crossSlugs = Object.keys(crossLib);
@@ -1848,6 +1857,7 @@ function PerLibraryBlocks({
                 onBooksLoaded={onBooksLoaded}
                 onListMissingChanged={onListMissingChanged}
                 booksRevision={booksRevision}
+                switchRevision={switchRevision}
                 onNav={onNav}
               />
             ))}
