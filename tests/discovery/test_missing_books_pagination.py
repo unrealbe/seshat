@@ -177,7 +177,11 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
     # New rows assigned to an ignored series stay out of Missing Books
     # even if they arrive after the initial hide operation.
     added_later = await _book("Discovered later", author, series_id=sid)
-    assert (await _missing(series_id=sid))["total"] == 0
+    # The explicit "shown" override remains visible; the newly discovered
+    # row is excluded by the disabled series switch.
+    still_shown = await _missing(series_id=sid)
+    assert still_shown["total"] == 1
+    assert [book["id"] for book in still_shown["books"]] == [shown]
     assert (await get_series_list_missing(sid))["on"] is False
 
     restored = await put_series_list_missing(sid, {"on": True})
