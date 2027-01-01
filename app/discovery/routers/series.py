@@ -904,14 +904,22 @@ async def delete_series(sid: int, slug: str | None = Query(None)):
     db = await get_db(slug)
     try:
         await _series_or_404(db, sid)
+        series_off_ids = [
+            int(row[0]) for row in await (await db.execute(
+                "SELECT id FROM books WHERE series_id = ? AND hidden_reason = ?",
+                (sid, "series_off"),
+            )).fetchall()
+        ]
         cur = await db.execute(
-            "UPDATE books SET series_id = NULL, series_index = NULL, "
-            "hidden = CASE WHEN hidden_reason = 'series_off' THEN 0 ELSE hidden END, "
-            "hidden_reason = CASE WHEN hidden_reason = 'series_off' THEN NULL ELSE hidden_reason END "
-            "WHERE series_id = ?", (sid,),
+            "UPDATE books SET series_id = NULL, series_index = NULL WHERE series_id = ?",
+            (sid,),
         )
         books_orphaned = cur.rowcount or 0
         await db.execute("DELETE FROM series WHERE id = ?", (sid,))
+        if series_off_ids:
+            from app.discovery import list_missing, roster as roster_mod
+            roster = await roster_mod.load_roster(db, slug, force=True, cache=False)
+            await list_missing.reconcile_hidden_books(db, roster, series_off_ids)
         await db.commit()
         return {"deleted": sid, "books_orphaned": books_orphaned}
     finally:
@@ -991,7 +999,7 @@ async def remove_book_from_series(sid: int, book_id: int, slug: str | None = Que
     db = await get_db(slug)
     try:
         row = await (await db.execute(
-            "SELECT id FROM books WHERE id = ? AND series_id = ?",
+            "SELECT id, hidden_reason FROM books WHERE id = ? AND series_id = ?",
             (book_id, sid),
         )).fetchone()
         if not row:
@@ -999,11 +1007,13 @@ async def remove_book_from_series(sid: int, book_id: int, slug: str | None = Que
                 404, f"book {book_id} is not on series {sid}"
             )
         await db.execute(
-            "UPDATE books SET series_id = NULL, series_index = NULL, "
-            "hidden = CASE WHEN hidden_reason = 'series_off' THEN 0 ELSE hidden END, "
-            "hidden_reason = CASE WHEN hidden_reason = 'series_off' THEN NULL ELSE hidden_reason END "
-            "WHERE id = ?", (book_id,),
+            "UPDATE books SET series_id = NULL, series_index = NULL WHERE id = ?",
+            (book_id,),
         )
+        if row["hidden_reason"] == "series_off":
+            from app.discovery import list_missing, roster as roster_mod
+            roster = await roster_mod.load_roster(db, slug, force=True, cache=False)
+            await list_missing.reconcile_hidden_books(db, roster, [book_id])
         await _recompute_series_author(db, [sid])
         await db.commit()
         return {"removed": book_id, "series_id": sid}
