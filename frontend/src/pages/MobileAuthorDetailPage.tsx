@@ -315,7 +315,10 @@ export default function MobileAuthorDetailPage({
     // them rather than risking a same-ID selection in another library.
     clearSel();
     const refreshResult = await loadAStatus(undefined, true);
-    if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
+    // The switch write has already succeeded. Invalidate series-book and
+    // switch snapshots even if the author-detail refresh failed or was
+    // superseded, so stale cached books cannot look like the saved state.
+    setBooksRevision((value) => value + 1);
     return refreshResult !== "failed";
   }, [loadAStatus, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
