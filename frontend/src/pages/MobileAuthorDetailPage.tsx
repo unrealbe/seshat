@@ -62,6 +62,7 @@ function MobileSeriesSection({
   onBooksLoaded,
   onListMissingChanged,
   booksRevision = 0,
+  switchRevision = 0,
   authorId,
   onNav,
 }: {
@@ -79,6 +80,7 @@ function MobileSeriesSection({
   onBooksLoaded?: (key: string, books: Book[]) => void;
   onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
   booksRevision?: number;
+  switchRevision?: number;
 }) {
   const t = useTheme();
   const [bks, setBks] = useState<Book[] | null>(null);
@@ -230,7 +232,7 @@ function MobileSeriesSection({
               slug={librarySlug}
               seriesName={series.name}
               initialOn={series.list_missing}
-              refreshRevision={booksRevision}
+              refreshRevision={switchRevision}
               onChanged={onListMissingChanged}
             />
           </>
@@ -303,6 +305,7 @@ export default function MobileAuthorDetailPage({
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
   const [booksRevision, setBooksRevision] = useState(0);
+  const [switchRevision, setSwitchRevision] = useState(0);
   // Multi-select. Mirrors the desktop wiring — page-wide selection
   // set, lazy series-book cache so "Select all" can include
   // collapsed series whose books haven't been fetched yet (mobile
@@ -319,6 +322,9 @@ export default function MobileAuthorDetailPage({
     // switch snapshots even if the author-detail refresh failed or was
     // superseded, so stale cached books cannot look like the saved state.
     setBooksRevision((value) => value + 1);
+    if (refreshResult === "loaded") {
+      setSwitchRevision((value) => value + 1);
+    }
     return refreshResult !== "failed";
   }, [loadAStatus, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
@@ -513,6 +519,7 @@ export default function MobileAuthorDetailPage({
               onBooksLoaded={onBooksLoaded}
               onListMissingChanged={refreshAfterListMissingChange}
               booksRevision={booksRevision}
+              switchRevision={switchRevision}
             />
           ))}
           {standalone.length > 0 && (
