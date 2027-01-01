@@ -318,9 +318,10 @@ export default function MobileAuthorDetailPage({
     // them rather than risking a same-ID selection in another library.
     clearSel();
     const refreshResult = await loadAStatus(undefined, true);
-    // The switch write has already succeeded. Invalidate series-book and
-    // switch snapshots even if the author-detail refresh failed or was
-    // superseded, so stale cached books cannot look like the saved state.
+    // The switch write has already succeeded. Always invalidate the
+    // series-book snapshot; refresh the switch's server snapshot only
+    // when the detail read completed, so a failed read cannot overwrite
+    // the acknowledged PUT value with stale initialOn data.
     setBooksRevision((value) => value + 1);
     if (refreshResult === "loaded") {
       setSwitchRevision((value) => value + 1);
