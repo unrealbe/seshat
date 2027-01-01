@@ -178,7 +178,7 @@ class Roster:
 
 
 async def load_roster(
-    db, slug: Optional[str] = None, *, force: bool = False,
+    db, slug: Optional[str] = None, *, force: bool = False, cache: bool = True,
 ) -> Roster:
     """Build (or return a cached) `Roster` for the active library.
 
@@ -275,7 +275,8 @@ async def load_roster(
         scan_allowed_names=scan_allowed, listing_off_ids=off,
         owned_names=owned_names,
     )
-    _CACHE[slug] = (now, roster)
+    if cache:
+        _CACHE[slug] = (now, roster)
     logger.debug(
         "roster[%s]: %d allow-listed names, %d owned author ids",
         slug, len(allowed), len(owned),
