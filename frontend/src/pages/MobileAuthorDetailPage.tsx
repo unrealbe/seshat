@@ -20,7 +20,7 @@ import { useAuthorScans } from "../hooks/useAuthorScans";
 import { ListMissingSwitch } from "../components/ListMissingSwitch";
 import { ListSeriesMissingSwitch } from "../components/ListSeriesMissingSwitch";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
-import { useAuthorDetail } from "../hooks/useAuthorDetail";
+import { authorDetailKey, useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
 import { bookSelectionKey } from "../lib/bookSelection";
 import { usePenNames } from "../hooks/usePenNames";
@@ -301,8 +301,8 @@ export default function MobileAuthorDetailPage({
 }: MobileAuthorDetailPageProps) {
   const t = useTheme();
   const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
-  const currentAuthorKeyRef = useRef(`${authorIdNum}:${authorSlug ?? ""}`);
-  currentAuthorKeyRef.current = `${authorIdNum}:${authorSlug ?? ""}`;
+  const currentAuthorKeyRef = useRef(authorDetailKey(authorIdNum, authorSlug));
+  currentAuthorKeyRef.current = authorDetailKey(authorIdNum, authorSlug);
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
