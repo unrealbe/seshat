@@ -254,7 +254,8 @@ async def get_series_list_missing(sid: int, slug: str | None = None):
         if bool(row["list_missing"]):
             count = (await (await db.execute(
                 "SELECT COUNT(*) FROM books WHERE series_id = ? AND owned = 0 "
-                "AND hidden = 0 AND COALESCE(is_unreleased, 0) = 0",
+                "AND hidden = 0 AND hidden_reason IS NULL "
+                "AND COALESCE(is_unreleased, 0) = 0",
                 (sid,),
             )).fetchone())[0]
         else:
@@ -902,7 +903,9 @@ async def delete_series(sid: int, slug: str | None = Query(None)):
     try:
         await _series_or_404(db, sid)
         cur = await db.execute(
-            "UPDATE books SET series_id = NULL, series_index = NULL "
+            "UPDATE books SET series_id = NULL, series_index = NULL, "
+            "hidden = CASE WHEN hidden_reason = 'series_off' THEN 0 ELSE hidden END, "
+            "hidden_reason = CASE WHEN hidden_reason = 'series_off' THEN NULL ELSE hidden_reason END "
             "WHERE series_id = ?", (sid,),
         )
         books_orphaned = cur.rowcount or 0
@@ -994,7 +997,9 @@ async def remove_book_from_series(sid: int, book_id: int, slug: str | None = Que
                 404, f"book {book_id} is not on series {sid}"
             )
         await db.execute(
-            "UPDATE books SET series_id = NULL, series_index = NULL "
+            "UPDATE books SET series_id = NULL, series_index = NULL, "
+            "hidden = CASE WHEN hidden_reason = 'series_off' THEN 0 ELSE hidden END, "
+            "hidden_reason = CASE WHEN hidden_reason = 'series_off' THEN NULL ELSE hidden_reason END "
             "WHERE id = ?", (book_id,),
         )
         await _recompute_series_author(db, [sid])
