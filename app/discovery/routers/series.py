@@ -303,7 +303,7 @@ async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | 
                 )).fetchall()
             ]
             # Restore decisions must use the current author switches, not a cached roster.
-            roster = await roster_mod.load_roster(db, effective_slug, force=True)
+            roster = await roster_mod.load_roster(db, effective_slug, force=True, cache=False)
             visibility = await list_missing.reconcile_hidden_books(db, roster, ids)
             changed = visibility["shown"] + visibility["kept_hidden"]
             result = {
@@ -328,6 +328,8 @@ async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | 
         await db.commit()
     finally:
         await db.close()
+        from app.discovery import roster as roster_mod
+        roster_mod.invalidate(effective_slug)
 
     logger.info(
         "list missing books %s for series %r: %s",
