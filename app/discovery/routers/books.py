@@ -794,7 +794,7 @@ async def update_book(bid: int, data: dict = Body(...), slug: str | None = Query
         }
         current_row = await (await db.execute(
             "SELECT title, description, pub_date, expected_date, isbn, "
-            "cover_url, series_index, series_id, user_edited_fields "
+            "cover_url, series_index, series_id, hidden_reason, user_edited_fields "
             "FROM books WHERE id=?", (bid,),
         )).fetchone()
         if not current_row:
@@ -978,6 +978,10 @@ async def update_book(bid: int, data: dict = Body(...), slug: str | None = Query
         # ADR-0010: a book moving series changes both series' members.
         new_series = await _series_id_for_book(db, bid)
         if new_series != current_row["series_id"]:
+            if current_row["hidden_reason"] == "series_off":
+                from app.discovery import list_missing, roster as roster_mod
+                roster = await roster_mod.load_roster(db, slug, force=True, cache=False)
+                await list_missing.reconcile_hidden_books(db, roster, [bid])
             await _recompute_series_author(
                 db, {current_row["series_id"], new_series},
             )
