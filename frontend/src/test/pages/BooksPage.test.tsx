@@ -14,8 +14,12 @@ describe.each<Viewport>(["desktop", "phone"])("Books page (%s)", (viewport) => {
       <BooksPage title="Missing" apiPath="/discovery/missing" showFormatTabs={false} />,
       { viewport, routes: booksRoutes },
     );
-    expect(r.getByText(/^books$/).textContent).toBe("books");
-    expect(r.queryByText(/audiobooks$/)).toBeNull();
+    expect(r.container.textContent).not.toContain("audiobooks");
+    if (viewport === "desktop") {
+      expect(r.getByText(/4\s+books/).textContent).toContain("books");
+    } else {
+      expect(r.getByText("4 total").textContent).toBe("4 total");
+    }
   });
 
   it("Missing", async () => {
