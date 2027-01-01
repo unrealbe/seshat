@@ -181,7 +181,7 @@ class _Library:
         if row["owned"]:
             return True
         reason = row["hidden_reason"]
-        if reason in (filters.SHOWN, filters.AUTHOR_OFF):
+        if reason in (filters.SHOWN, filters.AUTHOR_OFF, filters.SERIES_OFF):
             return True
         return bool(row["hidden"]) and not reason
 
