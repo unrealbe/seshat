@@ -634,7 +634,9 @@ function DesktopBooksPage({
             {title}{" "}
             <span style={{ fontSize: 15, fontWeight: 600, color: t.td, marginLeft: 6 }}>
               {total.toLocaleString()}{" "}
-              {fmt === "audiobook"
+              {!showFormatTabs
+                ? "books"
+                : fmt === "audiobook"
                 ? "audiobooks"
                 : fmt === "ebook"
                 ? "ebooks"
