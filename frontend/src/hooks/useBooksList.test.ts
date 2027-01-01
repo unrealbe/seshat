@@ -143,7 +143,7 @@ describe("useBooksList", () => {
     expect(result.current.seriesOptions).toHaveLength(1);
     expect(gets()).toContain("/discovery/authors?has_missing=true&sort=missing&sort_dir=desc");
     expect(gets()).toContain("/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc");
-    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000");
+    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=0");
     expect(lastGet()).toBe("/discovery/missing?search=&sort=title&per_page=60&page=1");
 
     act(() => {
