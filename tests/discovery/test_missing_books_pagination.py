@@ -195,7 +195,11 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
     assert (await _q(
         "SELECT hidden, hidden_reason FROM books WHERE id=?", (added_later,),
     ))[0] == (0, None)
-    assert (await _missing(series_id=sid))["total"] == 2
+    after_restore = await _missing(series_id=sid)
+    assert after_restore["total"] == 3
+    assert {book["id"] for book in after_restore["books"]} == {
+        visible, shown, added_later,
+    }
 
 
 @pytest.mark.asyncio
