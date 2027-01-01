@@ -274,7 +274,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
                 "EXISTS (SELECT 1 FROM json_each(" + pref + ") AS allowed "
                 "WHERE normalize_language(allowed.value) = normalize_language(b.language)))"
             )
-            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND COALESCE(s.list_missing, 1)=1 AND {language_clause}"
+            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND (COALESCE(s.list_missing, 1)=1 OR b.hidden_reason='shown') AND {language_clause}"
             query_params = p + [default_json] * 4
             cnt = (await (await db.execute(
                 f"SELECT COUNT(*) c FROM books b "
