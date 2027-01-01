@@ -147,6 +147,15 @@ async def test_rows_you_hid_showed_or_switched_off_and_grab_links_stay(env):
         assert await _exists(bid)
 
 
+async def test_series_off_books_survive_missing_cleanup(env):
+    author = await _author("Series Cleanup Author")
+    sid = await _q("INSERT INTO series (name, author_id, list_missing) VALUES ('Ignored Series', ?, 0)", (author,))
+    bid = await _book("Series-hidden missing book", [author], hidden=1, reason="series_off", series_id=sid)
+    await _apply()
+    assert await _exists(bid)
+    assert await _q("SELECT hidden, hidden_reason FROM books WHERE id = ?", (bid,)) == [(1, "series_off")]
+
+
 async def test_a_switched_off_author_you_picked_still_counts(env):
     """The List-missing switch doesn't make an author unscanned for the
     cleanup: their books are `author_off`, and visible ones of theirs stay."""
