@@ -163,7 +163,7 @@ describe("useBooksList", () => {
       await result.current.toggleSeriesListMissing(34, false);
     });
     expect(mockPut).toHaveBeenCalledWith("/discovery/series/34/list-missing", { on: false });
-    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000");
+    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=0");
     await waitFor(() => expect(lastGet()).toBe(
       "/discovery/missing?search=&sort=title&author_id=12&series_id=34&per_page=60&page=1",
     ));
