@@ -301,6 +301,8 @@ export default function MobileAuthorDetailPage({
 }: MobileAuthorDetailPageProps) {
   const t = useTheme();
   const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const currentAuthorKeyRef = useRef(`${authorIdNum}:${authorSlug ?? ""}`);
+  currentAuthorKeyRef.current = `${authorIdNum}:${authorSlug ?? ""}`;
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
@@ -314,17 +316,22 @@ export default function MobileAuthorDetailPage({
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
   } = useBulkSelection<string>();
   const refreshAfterListMissingChange = useCallback(async () => {
+    const operationAuthorKey = currentAuthorKeyRef.current;
     // Membership changes invalidate page-wide library-qualified selections; clear
     // them rather than risking a same-ID selection in another library.
     clearSel();
     const refreshResult = await loadAStatus(undefined, true);
-    // The switch write has already succeeded. Always invalidate the
-    // series-book snapshot; refresh the switch's server snapshot only
-    // when the detail read completed, so a failed read cannot overwrite
-    // the acknowledged PUT value with stale initialOn data.
-    setBooksRevision((value) => value + 1);
-    if (refreshResult === "loaded") {
-      setSwitchRevision((value) => value + 1);
+    // A late completion for a previous author must not invalidate the
+    // newly displayed author's selections or series snapshots.
+    if (currentAuthorKeyRef.current === operationAuthorKey) {
+      // The switch write has already succeeded. Always invalidate the
+      // series-book snapshot for this author, even if its detail refresh
+      // failed or was superseded. Only a loaded read refreshes the
+      // switch's server snapshot.
+      setBooksRevision((value) => value + 1);
+      if (refreshResult === "loaded") {
+        setSwitchRevision((value) => value + 1);
+      }
     }
     return refreshResult !== "failed";
   }, [loadAStatus, clearSel]);
