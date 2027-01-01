@@ -23,7 +23,7 @@ the fix pass don't follow those rules; this applies them, in order:
 
 Never touched: owned books (except as a fold's winner), books you hid
 yourself, books you showed (`shown`), books hidden because an author's
-List-missing switch is off (`author_off`: they come back when it goes on),
+List-missing switch is off (`author_off`) or a series is off (`series_off`);
 and, for the removals, books a grab is linked to. No source requests.
 
 **Preview → Apply** (G209). A preview copies every library DB and
