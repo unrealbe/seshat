@@ -325,6 +325,54 @@ class TestMembership:
         assert b["series_id"] is None
         assert b["series_index"] is None
 
+    async def test_remove_book_from_disabled_series_restores_standalone_book(self, client):
+        await _seed()
+        from app.discovery.database import get_db
+        db = await get_db()
+        try:
+            await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+            await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+        r = await client.delete("/api/discovery/series/900/books/1")
+        assert r.status_code == 200
+        db = await get_db()
+        try:
+            row = await (await db.execute(
+                "SELECT series_id, series_index, hidden, hidden_reason FROM books WHERE id = 1"
+            )).fetchone()
+            assert tuple(row) == (None, None, 0, None)
+        finally:
+            await db.close()
+
+    async def test_delete_disabled_series_restores_series_hidden_books(self, client):
+        await _seed()
+        from app.discovery.database import get_db
+        db = await get_db()
+        try:
+            await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+            await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+        r = await client.delete("/api/discovery/series/900")
+        assert r.status_code == 200
+        db = await get_db()
+        try:
+            row = await (await db.execute(
+                "SELECT series_id, series_index, hidden, hidden_reason FROM books WHERE id = 1"
+            )).fetchone()
+            assert tuple(row) == (None, None, 0, None)
+        finally:
+            await db.close()
+
     async def test_remove_404_if_not_member(self, client):
         await _seed()
         # book 2 is on series 901, not 900.
