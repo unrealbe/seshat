@@ -1054,3 +1054,51 @@ async def test_applying_series_suggestion_reconciles_series_off_book(client, aut
         assert tuple(row) == expected
     finally:
         await db.close()
+
+
+async def test_applying_series_suggestion_recomputes_authority_after_restore(client):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        # The destination currently has one visible co-authored book, so its
+        # contributor intersection is multi-author. The incoming Alice-only
+        # book is hidden by its old series' switch.
+        await db.execute(
+            "INSERT INTO series (id, name, author_id, author_mode, list_missing) "
+            "VALUES (902, 'Old series', 101, 'per_author', 0)"
+        )
+        await db.execute(
+            "INSERT INTO book_authors (book_id, author_id, position) VALUES "
+            "(1, 102, 1), (3, 101, 0)"
+        )
+        await db.execute(
+            "INSERT INTO books (id, title, series_id, series_index, hidden, hidden_reason) "
+            "VALUES (3, 'Incoming', 902, 1.0, 1, 'series_off')"
+        )
+        await db.execute(
+            "INSERT INTO book_series_suggestions ("
+            "id, book_id, suggested_series_name, suggested_series_index, "
+            "sources_agreeing, current_series_name, current_series_index, "
+            "status, created_at"
+            ") VALUES (2, 3, 'Halo', 2.0, '[]', 'Old series', 1.0, 'pending', 2.0)"
+        )
+        await db.execute(
+            "UPDATE series SET author_mode = 'multi_author' WHERE id = 900"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.post("/api/discovery/series-suggestions/2/apply")
+    assert response.status_code == 200
+    db = await get_db()
+    try:
+        row = await (await db.execute(
+            "SELECT s.author_mode, s.author_id, b.hidden, b.hidden_reason "
+            "FROM series s JOIN books b ON b.series_id = s.id "
+            "WHERE s.id = 900 AND b.id = 3"
+        )).fetchone()
+        assert tuple(row) == ("per_author", 101, 0, None)
+    finally:
+        await db.close()
