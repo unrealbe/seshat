@@ -128,7 +128,7 @@ jobs:
 
           const expected = {
             "node_modules/glob/node_modules/minimatch": "11.0.31",
-            "node_modules/filelist/node_modules/minimatch": "5.1.9",
+            "node_modules/minimatch": "5.1.9",
           };
 
           for (const [packagePath, expectedVersion] of Object.entries(expected)) {
