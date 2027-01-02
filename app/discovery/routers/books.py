@@ -274,7 +274,7 @@ async def get_missing(search: str = Query(None), author_id: int = Query(None), s
                 "EXISTS (SELECT 1 FROM json_each(" + pref + ") AS allowed "
                 "WHERE normalize_language(allowed.value) = normalize_language(b.language)))"
             )
-            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND COALESCE(s.list_missing, 1)=1 AND {language_clause}"
+            w = f"({w}) AND b.owned=0 AND COALESCE(b.is_unreleased, 0)=0 AND (COALESCE(s.list_missing, 1)=1 OR b.hidden_reason='shown') AND {language_clause}"
             query_params = p + [default_json] * 4
             cnt = (await (await db.execute(
                 f"SELECT COUNT(*) c FROM books b "
@@ -794,7 +794,7 @@ async def update_book(bid: int, data: dict = Body(...), slug: str | None = Query
         }
         current_row = await (await db.execute(
             "SELECT title, description, pub_date, expected_date, isbn, "
-            "cover_url, series_index, series_id, user_edited_fields "
+            "cover_url, series_index, series_id, hidden_reason, user_edited_fields "
             "FROM books WHERE id=?", (bid,),
         )).fetchone()
         if not current_row:
@@ -978,6 +978,10 @@ async def update_book(bid: int, data: dict = Body(...), slug: str | None = Query
         # ADR-0010: a book moving series changes both series' members.
         new_series = await _series_id_for_book(db, bid)
         if new_series != current_row["series_id"]:
+            if current_row["hidden_reason"] == "series_off":
+                from app.discovery import list_missing, roster as roster_mod
+                roster = await roster_mod.load_roster(db, slug, force=True, cache=False)
+                await list_missing.reconcile_hidden_books(db, roster, [bid])
             await _recompute_series_author(
                 db, {current_row["series_id"], new_series},
             )

@@ -1,12 +1,20 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { parseAuthorId, useAuthorDetail } from "./useAuthorDetail";
+import { authorDetailKey, parseAuthorId, useAuthorDetail } from "./useAuthorDetail";
 import { loadAuthorDetailViaPerson, type AuthorDetail } from "../lib/authorDetail";
 
 vi.mock("../lib/authorDetail", () => ({ loadAuthorDetailViaPerson: vi.fn() }));
 const mockLoad = vi.mocked(loadAuthorDetailViaPerson);
 
 const author = (name: string) => ({ id: 11, name }) as AuthorDetail;
+
+describe("authorDetailKey", () => {
+  it("distinguishes authors across IDs and library slugs", () => {
+    expect(authorDetailKey(11, "calibre-library")).toBe("11:calibre-library");
+    expect(authorDetailKey(11, "audiobookshelf")).not.toBe(authorDetailKey(11, "calibre-library"));
+    expect(authorDetailKey(12, "calibre-library")).not.toBe(authorDetailKey(11, "calibre-library"));
+  });
+});
 
 describe("parseAuthorId", () => {
   it("splits a cross-library slug:id arg", () => {

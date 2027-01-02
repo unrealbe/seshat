@@ -20,7 +20,7 @@ import { useAuthorScans } from "../hooks/useAuthorScans";
 import { ListMissingSwitch } from "../components/ListMissingSwitch";
 import { ListSeriesMissingSwitch } from "../components/ListSeriesMissingSwitch";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
-import { useAuthorDetail } from "../hooks/useAuthorDetail";
+import { authorDetailKey, useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
 import { bookSelectionKey } from "../lib/bookSelection";
 import { usePenNames } from "../hooks/usePenNames";
@@ -62,6 +62,7 @@ function MobileSeriesSection({
   onBooksLoaded,
   onListMissingChanged,
   booksRevision = 0,
+  switchRevision = 0,
   authorId,
   onNav,
 }: {
@@ -79,6 +80,7 @@ function MobileSeriesSection({
   onBooksLoaded?: (key: string, books: Book[]) => void;
   onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
   booksRevision?: number;
+  switchRevision?: number;
 }) {
   const t = useTheme();
   const [bks, setBks] = useState<Book[] | null>(null);
@@ -230,7 +232,7 @@ function MobileSeriesSection({
               slug={librarySlug}
               seriesName={series.name}
               initialOn={series.list_missing}
-              refreshRevision={booksRevision}
+              refreshRevision={switchRevision}
               onChanged={onListMissingChanged}
             />
           </>
@@ -299,10 +301,13 @@ export default function MobileAuthorDetailPage({
 }: MobileAuthorDetailPageProps) {
   const t = useTheme();
   const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const currentAuthorKeyRef = useRef(authorDetailKey(authorIdNum, authorSlug));
+  currentAuthorKeyRef.current = authorDetailKey(authorIdNum, authorSlug);
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
   const [booksRevision, setBooksRevision] = useState(0);
+  const [switchRevision, setSwitchRevision] = useState(0);
   // Multi-select. Mirrors the desktop wiring — page-wide selection
   // set, lazy series-book cache so "Select all" can include
   // collapsed series whose books haven't been fetched yet (mobile
@@ -311,11 +316,23 @@ export default function MobileAuthorDetailPage({
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
   } = useBulkSelection<string>();
   const refreshAfterListMissingChange = useCallback(async () => {
+    const operationAuthorKey = currentAuthorKeyRef.current;
     // Membership changes invalidate page-wide library-qualified selections; clear
     // them rather than risking a same-ID selection in another library.
     clearSel();
     const refreshResult = await loadAStatus(undefined, true);
-    if (refreshResult === "loaded") setBooksRevision((value) => value + 1);
+    // A late completion for a previous author must not invalidate the
+    // newly displayed author's selections or series snapshots.
+    if (currentAuthorKeyRef.current === operationAuthorKey) {
+      // The switch write has already succeeded. Always invalidate the
+      // series-book snapshot for this author, even if its detail refresh
+      // failed or was superseded. Only a loaded read refreshes the
+      // switch's server snapshot.
+      setBooksRevision((value) => value + 1);
+      if (refreshResult === "loaded") {
+        setSwitchRevision((value) => value + 1);
+      }
+    }
     return refreshResult !== "failed";
   }, [loadAStatus, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
@@ -510,6 +527,7 @@ export default function MobileAuthorDetailPage({
               onBooksLoaded={onBooksLoaded}
               onListMissingChanged={refreshAfterListMissingChange}
               booksRevision={booksRevision}
+              switchRevision={switchRevision}
             />
           ))}
           {standalone.length > 0 && (

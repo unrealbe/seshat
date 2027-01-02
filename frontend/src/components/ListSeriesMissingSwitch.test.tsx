@@ -118,6 +118,30 @@ describe("ListSeriesMissingSwitch", () => {
     expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(true);
   });
 
+  it("keeps the saved switch value when a failed detail refresh does not advance its revision", async () => {
+    mockPut.mockResolvedValue({ on: false, hidden: 2 });
+    const onChanged = vi.fn().mockResolvedValue(false);
+    const props = {
+      seriesId: 42,
+      seriesName: "Discworld",
+      initialOn: 1,
+      refreshRevision: 0,
+      onChanged,
+    };
+    const { rerender } = render(<ListSeriesMissingSwitch {...props} />);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /List missing/i }));
+    await waitFor(() => {
+      expect(onChanged).toHaveBeenCalledOnce();
+      expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
+    });
+
+    // The parent still refreshes book snapshots, but leaves this revision
+    // unchanged when the author-detail refresh failed or was superseded.
+    rerender(<ListSeriesMissingSwitch {...props} />);
+    expect((screen.getByRole("checkbox", { name: /List missing/i }) as HTMLInputElement).checked).toBe(false);
+  });
+
   it("warns when the setting saves but the detail refresh fails", async () => {
     const warning = vi.spyOn(toast, "warn");
     mockPut.mockResolvedValue({ on: false, hidden: 2 });

@@ -31,6 +31,29 @@ describe("useBooksList", () => {
     mockGet.mockResolvedValue({ books: [{ id: 1, title: "A" }], total: 130 });
   });
 
+  it("loads series filter options beyond the first 10,000 rows", async () => {
+    const firstPage = Array.from({ length: 10000 }, (_, i) => ({
+      id: i + 1, name: `Series ${i + 1}`, missing_count: 1, list_missing: 1, library_slug: "ebooks",
+    }));
+    mockGet.mockImplementation(async (url: string) => {
+      if (url.startsWith("/discovery/authors?")) return { authors: [] };
+      if (url.startsWith("/discovery/series?")) {
+        if (url.includes("offset=10000")) {
+          return {
+            series: [{ id: 10001, name: "Series 10001", missing_count: 1, list_missing: 1, library_slug: "ebooks" }],
+            total: 10001,
+          };
+        }
+        return { series: firstPage, total: 10001 };
+      }
+      return { books: [], total: 0 };
+    });
+    const { result } = renderHook(() => useBooksList({ ...base, showMissingFilters: true }));
+    await waitFor(() => expect(result.current.seriesOptions).toHaveLength(10001));
+    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=10000&slug=ebooks");
+    expect(result.current.seriesOptions[10000].id).toBe(10001);
+  });
+
   it("the phone's request: no sort_dir, 60 per page", async () => {
     const { result } = renderHook(() => useBooksList(base));
     await waitFor(() => expect(result.current.ld).toBe(false));
@@ -120,7 +143,7 @@ describe("useBooksList", () => {
     expect(result.current.seriesOptions).toHaveLength(1);
     expect(gets()).toContain("/discovery/authors?has_missing=true&sort=missing&sort_dir=desc");
     expect(gets()).toContain("/discovery/authors?list_missing=false&include_orphans=true&sort=name&sort_dir=asc");
-    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000");
+    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=0");
     expect(lastGet()).toBe("/discovery/missing?search=&sort=title&per_page=60&page=1");
 
     act(() => {
@@ -140,7 +163,7 @@ describe("useBooksList", () => {
       await result.current.toggleSeriesListMissing(34, false);
     });
     expect(mockPut).toHaveBeenCalledWith("/discovery/series/34/list-missing", { on: false });
-    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000");
+    expect(gets()).toContain("/discovery/series?include_empty=true&sort=name&sort_dir=asc&limit=10000&offset=0");
     await waitFor(() => expect(lastGet()).toBe(
       "/discovery/missing?search=&sort=title&author_id=12&series_id=34&per_page=60&page=1",
     ));

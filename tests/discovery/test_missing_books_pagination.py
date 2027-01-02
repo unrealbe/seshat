@@ -142,6 +142,8 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
     author = await _author("Series Switch Author")
     sid = await _series("Series Switch")
     visible = await _book("Visible missing", author, series_id=sid)
+    shown = await _book("Explicitly shown", author, series_id=sid)
+    await _q("UPDATE books SET hidden_reason='shown' WHERE id=?", (shown,))
     owned = await _book("Owned copy", author, series_id=sid, owned=1)
     manual = await _book("Manually hidden", author, series_id=sid)
     await _q("UPDATE books SET hidden=1 WHERE id=?", (manual,))
@@ -161,6 +163,11 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
         "SELECT hidden, hidden_reason FROM books WHERE id=?", (manual,),
     ))[0] == (1, None)
     assert (await _q(
+        "SELECT hidden, hidden_reason FROM books WHERE id=?", (shown,),
+    ))[0] == (0, "shown")
+    # Explicitly shown books remain eligible even while the series switch is off.
+    assert (await _missing(series_id=sid))["total"] == 1
+    assert (await _q(
         "SELECT hidden, hidden_reason FROM books WHERE id=?", (owned,),
     ))[0] == (0, None)
     assert (await _q(
@@ -170,7 +177,11 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
     # New rows assigned to an ignored series stay out of Missing Books
     # even if they arrive after the initial hide operation.
     added_later = await _book("Discovered later", author, series_id=sid)
-    assert (await _missing(series_id=sid))["total"] == 0
+    # The explicit "shown" override remains visible; the newly discovered
+    # row is excluded by the disabled series switch.
+    still_shown = await _missing(series_id=sid)
+    assert still_shown["total"] == 1
+    assert [book["id"] for book in still_shown["books"]] == [shown]
     assert (await get_series_list_missing(sid))["on"] is False
 
     restored = await put_series_list_missing(sid, {"on": True})
@@ -184,7 +195,11 @@ async def test_series_missing_switch_hides_and_restores_only_its_own_rows(env):
     assert (await _q(
         "SELECT hidden, hidden_reason FROM books WHERE id=?", (added_later,),
     ))[0] == (0, None)
-    assert (await _missing(series_id=sid))["total"] == 2
+    after_restore = await _missing(series_id=sid)
+    assert after_restore["total"] == 3
+    assert {book["id"] for book in after_restore["books"]} == {
+        visible, shown, added_later,
+    }
 
 
 @pytest.mark.asyncio

@@ -169,8 +169,7 @@ async def set_list_missing(author_id: int, on: bool, slug: Optional[str] = None)
         # Keep the switch mutation and visibility reconciliation in one
         # SQLite write transaction. Concurrent author/series toggles then
         # serialize instead of reconciling against a stale intermediate state.
-        roster_mod.invalidate(slug)
-        roster = await roster_mod.load_roster(db, slug, force=True)
+        roster = await roster_mod.load_roster(db, slug, force=True, cache=False)
         if on:
             ids = [r[0] for r in await (await db.execute(
                 "SELECT b.id FROM books b JOIN book_authors ba ON ba.book_id = b.id "

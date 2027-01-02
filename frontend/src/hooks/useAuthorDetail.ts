@@ -29,6 +29,11 @@ export function parseAuthorId(
   };
 }
 
+/** Stable identity for guarding asynchronous work across author navigation. */
+export function authorDetailKey(authorIdNum: number, authorSlug: string | null): string {
+  return `${authorIdNum}:${authorSlug ?? ""}`;
+}
+
 export interface UseAuthorDetail {
   /** The loaded cross-library author detail, or null until the first load. */
   a: AuthorDetail | null;
@@ -50,15 +55,15 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   const [snapshotKey, setSnapshotKey] = useState<string | null>(null);
   const [ld, setLd] = useState(true);
   const [loadErrState, setLoadErrState] = useState<{ key: string; error: string } | null>(null);
-  const activeKeyRef = useRef(`${authorIdNum}:${authorSlug ?? ""}`);
+  const activeKeyRef = useRef(authorDetailKey(authorIdNum, authorSlug));
   const requestIdRef = useRef(0);
   // Update during render so a response from the previous route cannot
   // win in the interval before the next effect starts.
-  activeKeyRef.current = `${authorIdNum}:${authorSlug ?? ""}`;
+  activeKeyRef.current = authorDetailKey(authorIdNum, authorSlug);
 
   const loadAStatus = useCallback(
     (signal?: AbortSignal, background = false): Promise<"loaded" | "failed" | "superseded" | "aborted"> => {
-      const requestKey = String(authorIdNum) + ":" + (authorSlug ?? "");
+      const requestKey = authorDetailKey(authorIdNum, authorSlug);
       if (activeKeyRef.current !== requestKey) return Promise.resolve("superseded");
       const requestId = ++requestIdRef.current;
       if (!background) setLd(true);
