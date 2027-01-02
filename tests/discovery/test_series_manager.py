@@ -1069,12 +1069,12 @@ async def test_applying_series_suggestion_recomputes_authority_after_restore(cli
             "VALUES (902, 'Old series', 101, 'per_author', 0)"
         )
         await db.execute(
-            "INSERT INTO book_authors (book_id, author_id, position) VALUES "
-            "(1, 102, 1), (3, 101, 0)"
-        )
-        await db.execute(
             "INSERT INTO books (id, title, series_id, series_index, hidden, hidden_reason) "
             "VALUES (3, 'Incoming', 902, 1.0, 1, 'series_off')"
+        )
+        await db.execute(
+            "INSERT INTO book_authors (book_id, author_id, position) VALUES "
+            "(1, 102, 1), (3, 101, 0)"
         )
         await db.execute(
             "INSERT INTO book_series_suggestions ("
