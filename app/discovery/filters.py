@@ -48,6 +48,7 @@ JUNK = "junk"
 # books" switch turned off for every contributor.
 SHOWN = "shown"
 AUTHOR_OFF = "author_off"
+SERIES_OFF = "series_off"
 
 # F11: a book under this many pages is badged "short" (computed on read,
 # C8; the frontend's `SHORT_UNDER_PAGES` is the same number).

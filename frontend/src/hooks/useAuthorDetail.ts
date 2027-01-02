@@ -6,7 +6,7 @@
 // changes. This hook is that single copy; both shells keep their own
 // JSX (wave 5b, issue 22; redone from archive `6ed6de6` after S2a made
 // the two copies agree on failures).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { loadAuthorDetailViaPerson, type AuthorDetail } from "../lib/authorDetail";
 
@@ -29,6 +29,11 @@ export function parseAuthorId(
   };
 }
 
+/** Stable identity for guarding asynchronous work across author navigation. */
+export function authorDetailKey(authorIdNum: number, authorSlug: string | null): string {
+  return `${authorIdNum}:${authorSlug ?? ""}`;
+}
+
 export interface UseAuthorDetail {
   /** The loaded cross-library author detail, or null until the first load. */
   a: AuthorDetail | null;
@@ -39,43 +44,60 @@ export interface UseAuthorDetail {
   authorIdNum: number;
   authorSlug: string | null;
   /** Reload the detail; pass an AbortSignal to cancel an in-flight load. */
-  loadA: (signal?: AbortSignal) => Promise<void>;
+  loadA: (signal?: AbortSignal, background?: boolean) => Promise<boolean>;
+  /** Distinguishes a real failure from a newer request superseding this refresh. */
+  loadAStatus: (signal?: AbortSignal, background?: boolean) => Promise<"loaded" | "failed" | "superseded" | "aborted">;
 }
 
 export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
   const { authorIdNum, authorSlug } = parseAuthorId(authorId);
   const [a, setA] = useState<AuthorDetail | null>(null);
+  const [snapshotKey, setSnapshotKey] = useState<string | null>(null);
   const [ld, setLd] = useState(true);
-  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [loadErrState, setLoadErrState] = useState<{ key: string; error: string } | null>(null);
+  const activeKeyRef = useRef(authorDetailKey(authorIdNum, authorSlug));
+  const requestIdRef = useRef(0);
+  // Update during render so a response from the previous route cannot
+  // win in the interval before the next effect starts.
+  activeKeyRef.current = authorDetailKey(authorIdNum, authorSlug);
 
-  const loadA = useCallback(
-    (signal?: AbortSignal) => {
-      setLd(true);
-      // v2.20.0 — `loadAuthorDetailViaPerson` resolves the author's
-      // canonical person_id and fetches /discovery/persons/{person_id}
-      // for the unified cross-library view, adapting the response to
-      // the existing AuthorDetail shape. Falls back to the legacy
-      // /authors/{aid} response when the row isn't yet linked.
+  const loadAStatus = useCallback(
+    (signal?: AbortSignal, background = false): Promise<"loaded" | "failed" | "superseded" | "aborted"> => {
+      const requestKey = authorDetailKey(authorIdNum, authorSlug);
+      if (activeKeyRef.current !== requestKey) return Promise.resolve("superseded");
+      const requestId = ++requestIdRef.current;
+      if (!background) setLd(true);
       return loadAuthorDetailViaPerson(authorIdNum, authorSlug, signal)
         .then((d) => {
+          if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return "superseded";
           setA(d);
-          setLoadErr(null);
+          setSnapshotKey(requestKey);
+          setLoadErrState(null);
           setLd(false);
+          return "loaded";
         })
         .catch((e) => {
-          if (api.isAbort(e)) return;
+          if (api.isAbort(e)) return "aborted";
+          if (activeKeyRef.current !== requestKey || requestIdRef.current !== requestId) return "superseded";
           console.error(e);
-          setLoadErr((e as Error).message || String(e));
+          setLoadErrState({ key: requestKey, error: (e as Error).message || String(e) });
           setLd(false);
+          return "failed";
         });
     },
     [authorIdNum, authorSlug],
   );
 
+  const loadA = useCallback(
+    (signal?: AbortSignal, background = false) =>
+      loadAStatus(signal, background).then((result) => result === "loaded"),
+    [loadAStatus],
+  );
+
   useEffect(() => {
     // An id that doesn't parse (0) has nothing to load.
     if (!authorIdNum) {
-      setLoadErr("no author id");
+      setLoadErrState({ key: `${authorIdNum}:${authorSlug ?? ""}`, error: "no author id" });
       setLd(false);
       return;
     }
@@ -84,5 +106,13 @@ export function useAuthorDetail(authorId: string | number): UseAuthorDetail {
     return () => c.abort();
   }, [loadA, authorIdNum]);
 
-  return { a, ld, loadErr, authorIdNum, authorSlug, loadA };
+  const currentKey = `${authorIdNum}:${authorSlug ?? ""}`;
+  const currentLoadErr = loadErrState?.key === currentKey ? loadErrState.error : null;
+  // Never expose a previous author's snapshot under the new route. This
+  // also prevents its series controls and header actions targeting old IDs.
+  return {
+    a: snapshotKey === currentKey ? a : null,
+    ld: ld || (snapshotKey !== currentKey && !currentLoadErr),
+    loadErr: currentLoadErr, authorIdNum, authorSlug, loadA, loadAStatus,
+  };
 }

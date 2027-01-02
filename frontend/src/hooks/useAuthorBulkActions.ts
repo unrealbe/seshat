@@ -9,11 +9,12 @@
 // by id collision). Series books are only known once their section has
 // loaded them: `onBooksLoaded` caches them, for Select all and the
 // split.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, slugQuery } from "../api";
 import { toast } from "../lib/toast";
 import type { AuthorDetail } from "../lib/authorDetail";
 import type { Book } from "../types";
+import { bookSelectionKey, partitionBookSelectionKeys } from "../lib/bookSelection";
 
 export type BulkKind = "hide" | "dismiss" | "delete" | "skip-mam";
 
@@ -36,54 +37,60 @@ export function useAuthorBulkActions({
   a, sel, clearSel, setSelMode, loadA, onDone,
 }: {
   a: AuthorDetail | null;
-  sel: Set<number>;
+  sel: Set<string>;
   clearSel: () => void;
   setSelMode: (on: boolean) => void;
-  loadA: () => Promise<void> | void;
+  loadA: () => Promise<unknown> | void;
   /** After the page reloads (desktop bumps its series refresh key). */
   onDone?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  // Books the lazy series sections loaded, keyed
-  // "{librarySlug || 'active'}:{series.id}".
+  // Books the lazy series sections loaded, keyed by an encoded library slug.
+  // "@active" is a reserved sentinel for the active-library fallback; real
+  // slugs are URI-encoded, so a literal slug "@active" stays distinct.
   const [seriesBooks, setSeriesBooks] = useState<Record<string, Book[]>>({});
+
+  // The hook survives author navigation. Never carry lazy-loaded books from
+  // the previous author into Select all or bulk-action slug resolution.
+  const ownerKey = a
+    ? String(a.person_id ?? "") + ":" + String(a.active_library_slug ?? "") + ":" + String(a.id)
+    : "";
+  const previousOwnerKey = useRef(ownerKey);
+  useEffect(() => {
+    if (previousOwnerKey.current !== ownerKey) {
+      previousOwnerKey.current = ownerKey;
+      setSeriesBooks({});
+      clearSel();
+      setSelMode(false);
+    }
+  }, [ownerKey, clearSel, setSelMode]);
 
   const onBooksLoaded = useCallback((key: string, books: Book[]) => {
     setSeriesBooks((p) => ({ ...p, [key]: books }));
   }, []);
 
-  // Every book on screen: standalones of every library block, plus the
-  // series books loaded so far (a series nobody opened isn't selected).
-  const allVisibleIds = (): number[] => {
-    const ids = new Set<number>();
+  // Every visible book is identified by both its library and local book ID.
+  // Series books are cached by "{encodedLibrarySlug}:{series.id}".
+  const allVisibleIds = (): string[] => {
+    const ids = new Set<string>();
+    const activeSlug = a?.active_library_slug || "active";
     if (a) {
-      (a.standalone_books || []).forEach((b) => ids.add(b.id));
-      Object.values(a.cross_library || {}).forEach((c) => {
-        (c.author.standalone_books || []).forEach((b) => ids.add(b.id));
+      (a.standalone_books || []).forEach((b) => ids.add(bookSelectionKey(activeSlug, b.id)));
+      Object.entries(a.cross_library || {}).forEach(([slug, entry]) => {
+        (entry.author.standalone_books || []).forEach((b) => ids.add(bookSelectionKey(slug, b.id)));
       });
     }
-    Object.values(seriesBooks).forEach((arr) =>
-      arr.forEach((b) => ids.add(b.id)),
-    );
-    return [...ids];
-  };
-
-  // bookId → the slug of the library it came from.
-  const buildBookSlugMap = (): Map<number, string> => {
-    const out = new Map<number, string>();
-    const activeSlug = a?.active_library_slug || "active";
-    (a?.standalone_books || []).forEach((b) => out.set(b.id, activeSlug));
-    Object.entries(a?.cross_library || {}).forEach(([slug, entry]) => {
-      (entry.author.standalone_books || []).forEach((b) => out.set(b.id, slug));
-    });
     Object.entries(seriesBooks).forEach(([key, books]) => {
-      const prefix = key.split(":", 1)[0];
-      const slug = prefix === "active" ? activeSlug : prefix;
-      books.forEach((b) => {
-        if (!out.has(b.id)) out.set(b.id, slug);
-      });
+      const prefix = key.slice(0, key.lastIndexOf(":"));
+      let slug: string;
+      try {
+        slug = prefix === "@active" ? activeSlug : decodeURIComponent(prefix);
+      } catch {
+        return;
+      }
+      books.forEach((b) => ids.add(bookSelectionKey(slug, b.id)));
     });
-    return out;
+    return [...ids];
   };
 
   // The upstream app a library syncs from, for "skipped N X-synced".
@@ -99,17 +106,12 @@ export function useAuthorBulkActions({
   };
 
   const act = async (kind: BulkKind) => {
-    const ids = [...sel];
-    if (ids.length === 0) return;
+    const selectionKeys = [...sel];
+    if (selectionKeys.length === 0) return;
 
-    const slugMap = buildBookSlugMap();
-    const partition = new Map<string, number[]>();
-    for (const id of ids) {
-      const slug = slugMap.get(id) || a?.active_library_slug || "active";
-      const arr = partition.get(slug) || [];
-      arr.push(id);
-      partition.set(slug, arr);
-    }
+    const partition = partitionBookSelectionKeys(selectionKeys);
+    const ids = [...partition.values()].flat();
+    if (ids.length === 0) return;
     const slugs = [...partition.keys()];
     const syncedLabelsInvolved = [...new Set(slugs.map(slugToSyncedLabel))];
     const syncedLabelText = syncedLabelsInvolved.length === 1

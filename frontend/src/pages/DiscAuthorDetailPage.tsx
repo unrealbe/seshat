@@ -6,7 +6,7 @@
 // primary fetch and `?include_cross_library=1` asks the backend for
 // same-normalized-name matches in every other library. The UI then renders
 // tabs (Combined / Ebook / Audiobook) that show each library's copy.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "../theme";
 import type { Theme } from "../theme";
 import { api, slugQuery } from "../api";
@@ -31,14 +31,16 @@ import { GoodreadsAuthorCacheStatusBadge } from "../components/GoodreadsAuthorCa
 import { useViewport } from "../hooks/useViewport";
 import { useAuthorScans } from "../hooks/useAuthorScans";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
-import { useAuthorDetail } from "../hooks/useAuthorDetail";
+import { authorDetailKey, useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
+import { bookSelectionKey } from "../lib/bookSelection";
 import { usePenNames } from "../hooks/usePenNames";
 import { useBookSidebar } from "../hooks/useBookSidebar";
 import { useMamEnabled } from "../hooks/useMamEnabled";
 import { useMobileCodepath } from "../components/mobile";
 import MobileAuthorDetailPage from "./MobileAuthorDetailPage";
 import { ListMissingSwitch } from "../components/ListMissingSwitch";
+import { ListSeriesMissingSwitch } from "../components/ListSeriesMissingSwitch";
 import type {
   Book,
   BookAction,
@@ -72,10 +74,10 @@ interface SectionSharedProps {
   // `right` slot, so each section needs to know which of its books
   // are already in the parent's selection set.
   selMode?: boolean;
-  sel?: Set<number>;
-  onToggleSel?: (id: number) => void;
-  onSelectMany?: (ids: number[]) => void;
-  onDeselectMany?: (ids: number[]) => void;
+  sel?: Set<string>;
+  onToggleSel?: (key: string) => void;
+  onSelectMany?: (keys: string[]) => void;
+  onDeselectMany?: (keys: string[]) => void;
 }
 
 interface ISProps extends SectionSharedProps {
@@ -94,6 +96,9 @@ interface ISProps extends SectionSharedProps {
   // `${librarySlug}:${series.id}` to disambiguate cross-library
   // namespaces.
   onBooksLoaded?: (key: string, books: Book[]) => void;
+  onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
+  booksRevision?: number;
+  switchRevision?: number;
   // v3.0.0 Phase 7 — nav for the guest "N of M" pill + clickable byline names.
   onNav: NavFn;
 }
@@ -116,12 +121,17 @@ function IS({
   onSelectMany,
   onDeselectMany,
   onBooksLoaded,
+  onListMissingChanged,
+  booksRevision = 0,
+  switchRevision = 0,
   onNav,
 }: ISProps) {
   const t = useTheme();
   const [ld, setLd] = useState(false);
   const [bks, setBks] = useState<Book[] | null>(null);
-  const lkey = `${librarySlug || "active"}:${series.id}`;
+  const [loadError, setLoadError] = useState(false);
+  const requestIdRef = useRef(0);
+  const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner-vs-incidental display.
   // `is_owner` (computed on read by the author-detail endpoint) is true
@@ -130,7 +140,11 @@ function IS({
   // show only their own entries + an "N of M" pill linking to the full
   // series. `is_owner` is undefined on stale payloads → default to owner
   // (the pre-Phase-7 full-series behavior).
-  const isOwner = series.is_owner ?? true;
+  // A fully excluded series is retained only as a restore affordance, not a guest view.
+  const isOwner = series.not_listed ? true : (series.is_owner ?? true);
+  const previousOwnerRef = useRef(isOwner);
+  // A non-zero revision on mount is the initial snapshot, not a refresh event.
+  const previousBooksRevisionRef = useRef(booksRevision);
   // A co-authored (multi_author) series the author co-owns still shows
   // the byline so the co-author team is visible on each card; a plain
   // per-author owned series suppresses it (redundant — every book is
@@ -138,11 +152,20 @@ function IS({
   const isCoauthored =
     series.author_mode === "multi_author" || !!series.multi_author;
   const showByline = !isOwner || isCoauthored;
-  const onAuthorClick = (aid: number) => onNav("disc-author-detail", aid);
+  const onAuthorClick = (aid: number, slug?: string | null) =>
+    onNav("disc-author-detail", slug ? `${slug}:${aid}` : aid);
 
-  const load = () => {
-    if (bks) return;
+  const load = (force = false) => {
+    if (bks && !force) return;
+    const requestId = ++requestIdRef.current;
+    // A refresh hides the cached cards. Remove their IDs from both the
+    // page-wide selection and lazy-series cache until fresh data arrives.
+    if (bks?.length) {
+      onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+    }
+    onBooksLoaded?.(lkey, []);
     setLd(true);
+    setLoadError(false);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     // Owner sees the whole series; an incidental guest sees only their
     // own entries — fetched via the now-contributor-aware
@@ -156,18 +179,40 @@ function IS({
     api
       .get<{ books?: Book[] }>(url)
       .then((d) => {
+        if (requestIdRef.current !== requestId) return;
         const books = d.books || [];
         setBks(books);
         setLd(false);
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
-      .catch(() => setLd(false));
+      .catch(() => {
+        if (requestIdRef.current === requestId) {
+          if (bks?.length) {
+            onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+          }
+          onBooksLoaded?.(lkey, []);
+          setLoadError(true);
+          setLd(false);
+        }
+      });
   };
 
   useEffect(() => {
     load();
+    return () => { requestIdRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const revisionChanged = previousBooksRevisionRef.current !== booksRevision;
+    previousBooksRevisionRef.current = booksRevision;
+    if (revisionChanged || previousOwnerRef.current !== isOwner) {
+      previousOwnerRef.current = isOwner;
+      load(true);
+    }
+    return () => { requestIdRef.current += 1; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booksRevision, isOwner]);
 
   // Series-detail nav (carry the library slug so it resolves the right
   // per-library series).
@@ -231,8 +276,10 @@ function IS({
   const omnibusOnly =
     regCount === 0 &&
     (omnibus ? omnibus.length > 0 : (series.author_omnibus_count || 0) > 0);
-  const countStr = omnibusOnly
-    ? "Omnibus"
+  const countStr = series.not_listed
+    ? "Not listed"
+    : omnibusOnly
+      ? "Omnibus"
     : !isOwner
       ? `${ownCount}/${regCount} · ${series.book_count || 0} total`
       : `${ownCount}/${regCount}`;
@@ -241,14 +288,14 @@ function IS({
   // series are selected we treat the toggle as "select all"; clicking
   // again deselects the whole set. Computed from the loaded books, so
   // the button is only useful once the fetch resolves.
-  const allBookIds = bks ? bks.map((b) => b.id) : [];
+  const allBookIds = bks ? bks.map((b) => bookSelectionKey(librarySlug, b.id)) : [];
   const selectedHere = sel
     ? allBookIds.filter((id) => sel.has(id)).length
     : 0;
   const allSelected =
     allBookIds.length > 0 && selectedHere === allBookIds.length;
   const quickPick =
-    selMode && bks ? (
+    selMode && bks && !ld && !loadError ? (
       <button
         onClick={() => {
           if (allSelected) onDeselectMany && onDeselectMany(allBookIds);
@@ -278,10 +325,28 @@ function IS({
       title={header}
       count={countStr}
       defaultOpen={!collapsed}
-      right={quickPick}
+      right={
+        series.list_missing !== undefined ? (
+          <>
+            {quickPick}
+            <ListSeriesMissingSwitch
+              seriesId={series.id}
+              slug={librarySlug}
+              seriesName={series.name}
+              initialOn={series.list_missing}
+              refreshRevision={switchRevision}
+              onChanged={onListMissingChanged}
+            />
+          </>
+        ) : quickPick
+      }
     >
       {ld ? (
         <Load />
+      ) : loadError ? (
+        <div style={{ padding: 12, color: t.err, fontSize: 12 }}>
+          Could not refresh this series. <button type="button" onClick={() => load(true)}>Retry</button>
+        </div>
       ) : bks ? (
         <>
           {vm === "list" ? (
@@ -294,6 +359,7 @@ function IS({
               onAuthorClick={onAuthorClick}
               selMode={selMode}
               sel={sel}
+              selectionLibrarySlug={librarySlug}
               onToggleSel={onToggleSel}
             />
           ) : (
@@ -306,6 +372,7 @@ function IS({
               onAuthorClick={onAuthorClick}
               selMode={selMode}
               sel={sel}
+              selectionLibrarySlug={librarySlug}
               onToggleSel={onToggleSel}
             />
           )}
@@ -344,6 +411,7 @@ function IS({
                   onAuthorClick={onAuthorClick}
                   selMode={selMode}
                   sel={sel}
+                  selectionLibrarySlug={librarySlug}
                   onToggleSel={onToggleSel}
                 />
               ) : (
@@ -356,6 +424,7 @@ function IS({
                   onAuthorClick={onAuthorClick}
                   selMode={selMode}
                   sel={sel}
+                  selectionLibrarySlug={librarySlug}
                   onToggleSel={onToggleSel}
                 />
               )}
@@ -370,6 +439,7 @@ function IS({
 // ─── Standalone Section ─────────────────────────────────────
 interface SAProps extends SectionSharedProps {
   books: Book[];
+  librarySlug: string;
   // v3.0.0 Phase 7 — nav for clickable co-author byline names.
   onNav: NavFn;
 }
@@ -380,6 +450,7 @@ function SA({
   onAction,
   onBookClick,
   collapsed,
+  librarySlug,
   selMode,
   sel,
   onToggleSel,
@@ -388,8 +459,9 @@ function SA({
   onNav,
 }: SAProps) {
   const t = useTheme();
-  const onAuthorClick = (aid: number) => onNav("disc-author-detail", aid);
-  const ids = books.map((b) => b.id);
+  const onAuthorClick = (aid: number, slug?: string | null) =>
+    onNav("disc-author-detail", slug ? `${slug}:${aid}` : aid);
+  const ids = books.map((b) => bookSelectionKey(librarySlug, b.id));
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
   const quickPick = selMode ? (
@@ -431,6 +503,7 @@ function SA({
           onAuthorClick={onAuthorClick}
           selMode={selMode}
           sel={sel}
+          selectionLibrarySlug={librarySlug}
           onToggleSel={onToggleSel}
         />
       ) : (
@@ -441,6 +514,7 @@ function SA({
           onAuthorClick={onAuthorClick}
           selMode={selMode}
           sel={sel}
+          selectionLibrarySlug={librarySlug}
           onToggleSel={onToggleSel}
         />
       )}
@@ -478,10 +552,14 @@ function DesktopAuthorDetailPage({
   onNav,
 }: AuthorDetailPageProps) {
   const t = useTheme();
-  const { a, ld, loadErr, loadA, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const currentAuthorKeyRef = useRef(authorDetailKey(authorIdNum, authorSlug));
+  currentAuthorKeyRef.current = authorDetailKey(authorIdNum, authorSlug);
   const [clearing, setClearing] = useState(false);
   const [vm, setVm] = usePersist<ViewMode>("adp_vm", "grid");
   const [rk, setRk] = useState(0);
+  const [booksRevision, setBooksRevision] = useState(0);
+  const [switchRevision, setSwitchRevision] = useState(0);
   const { sb, sbClosing, closeSb, toggleSb } = useBookSidebar();
   const [allCol, setAllCol] = useState(false);
   const mamOn = useMamEnabled();
@@ -494,7 +572,7 @@ function DesktopAuthorDetailPage({
   // lazy IS sections so the page-level Select All can include them.
   const {
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
-  } = useBulkSelection();
+  } = useBulkSelection<string>();
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
     a, sel, clearSel, setSelMode, loadA, onDone: () => setRk((k) => k + 1),
   });
@@ -1098,7 +1176,7 @@ function DesktopAuthorDetailPage({
         <SourceBadgeRow
           personId={a.person_id}
           sourceIds={a.source_ids || {}}
-          onUpdate={() => loadA()}
+          onUpdate={async () => { await loadA(); }}
         />
       ) : null}
 
@@ -1115,7 +1193,7 @@ function DesktopAuthorDetailPage({
       <SourceBreakdownPanel
         authorId={authorIdNum}
         slug={authorSlug || a.active_library_slug}
-        onChanged={() => loadA()}
+        onChanged={async () => (await loadAStatus()) !== "failed"}
       />
 
       {/* v2.21.0 Phase F tier 3 + v3.6.0 frontend parity —
@@ -1410,9 +1488,27 @@ function DesktopAuthorDetailPage({
         onDeselectMany={deselectMany}
         onBooksLoaded={onBooksLoaded}
         onNav={onNav}
-        onListMissingChanged={() => {
-          loadA();
-          setRk((k) => k + 1);
+        booksRevision={booksRevision}
+        switchRevision={switchRevision}
+        onListMissingChanged={async () => {
+          const operationAuthorKey = currentAuthorKeyRef.current;
+          // Membership changes invalidate page-wide numeric selections; clear
+          // them rather than risking a same-ID selection in another library.
+          clearSel();
+          const refreshResult = await loadAStatus(undefined, true);
+          // A late completion for a previous author must not invalidate the
+          // newly displayed author's selections or series snapshots.
+          if (currentAuthorKeyRef.current === operationAuthorKey) {
+            // The switch write has already succeeded. Always invalidate the
+            // series-book snapshot for this author, even if its detail refresh
+            // failed or was superseded. Only a loaded read refreshes the
+            // switch's server snapshot.
+            setBooksRevision((value) => value + 1);
+            if (refreshResult === "loaded") {
+              setSwitchRevision((value) => value + 1);
+            }
+          }
+          return refreshResult !== "failed";
         }}
       />
 
@@ -1422,7 +1518,7 @@ function DesktopAuthorDetailPage({
           closing={sbClosing}
           onClose={closeSb}
           onAction={onAction}
-          onEdit={loadA}
+          onEdit={async () => { await loadA(); }}
         />
       ) : null}
     </div>
@@ -1526,6 +1622,8 @@ function PerLibraryBlocks({
   onBooksLoaded,
   onNav,
   onListMissingChanged,
+  booksRevision,
+  switchRevision,
 }: {
   a: AuthorDetail;
   fmtTab: string;
@@ -1537,13 +1635,15 @@ function PerLibraryBlocks({
   rk: number;
   t: Theme;
   selMode: boolean;
-  sel: Set<number>;
-  onToggleSel: (id: number) => void;
-  onSelectMany: (ids: number[]) => void;
-  onDeselectMany: (ids: number[]) => void;
+  sel: Set<string>;
+  onToggleSel: (key: string) => void;
+  onSelectMany: (keys: string[]) => void;
+  onDeselectMany: (keys: string[]) => void;
   onBooksLoaded: (key: string, books: Book[]) => void;
   onNav: NavFn;
-  onListMissingChanged: () => void;
+  onListMissingChanged: () => void | boolean | Promise<void | boolean>;
+  booksRevision: number;
+  switchRevision: number;
 }) {
   const crossLib = a.cross_library || {};
   const crossSlugs = Object.keys(crossLib);
@@ -1745,6 +1845,7 @@ function PerLibraryBlocks({
               slug={block.slug === "active" ? null : block.slug}
               authorName={block.data?.name || a.name}
               onChanged={onListMissingChanged}
+              refreshRevision={booksRevision}
             />
             {series.map((s: Series) => (
               <IS
@@ -1762,12 +1863,16 @@ function PerLibraryBlocks({
                 onSelectMany={onSelectMany}
                 onDeselectMany={onDeselectMany}
                 onBooksLoaded={onBooksLoaded}
+                onListMissingChanged={onListMissingChanged}
+                booksRevision={booksRevision}
+                switchRevision={switchRevision}
                 onNav={onNav}
               />
             ))}
             {standalone.length > 0 && (
               <SA
                 books={standalone}
+                librarySlug={block.slug}
                 vm={vm}
                 onAction={onAction}
                 onBookClick={toggleSb}

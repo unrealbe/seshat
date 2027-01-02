@@ -4,7 +4,7 @@
 // bio + pen-names in collapsed sections, cross-library tabs when
 // the author exists in multiple libraries, then per-series sections
 // (books load on first expand) and a standalone-books section.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, slugQuery } from "../api";
 import { useTheme } from "../theme";
 import { fmtNum } from "../lib/format";
@@ -18,9 +18,11 @@ import { AuthorCacheStatusBadge } from "../components/AuthorCacheStatusBadge";
 import { GoodreadsAuthorCacheStatusBadge } from "../components/GoodreadsAuthorCacheStatusBadge";
 import { useAuthorScans } from "../hooks/useAuthorScans";
 import { ListMissingSwitch } from "../components/ListMissingSwitch";
+import { ListSeriesMissingSwitch } from "../components/ListSeriesMissingSwitch";
 import { useAuthorBulkActions } from "../hooks/useAuthorBulkActions";
-import { useAuthorDetail } from "../hooks/useAuthorDetail";
+import { authorDetailKey, useAuthorDetail } from "../hooks/useAuthorDetail";
 import { useBulkSelection } from "../hooks/useBulkSelection";
+import { bookSelectionKey } from "../lib/bookSelection";
 import { usePenNames } from "../hooks/usePenNames";
 import { useBookSidebar } from "../hooks/useBookSidebar";
 import { useMamEnabled } from "../hooks/useMamEnabled";
@@ -58,6 +60,9 @@ function MobileSeriesSection({
   onSelectMany,
   onDeselectMany,
   onBooksLoaded,
+  onListMissingChanged,
+  booksRevision = 0,
+  switchRevision = 0,
   authorId,
   onNav,
 }: {
@@ -68,28 +73,46 @@ function MobileSeriesSection({
   onBookClick: (b: Book) => void;
   showMamLink: boolean;
   selMode?: boolean;
-  sel?: Set<number>;
-  onToggleSel?: (id: number) => void;
-  onSelectMany?: (ids: number[]) => void;
-  onDeselectMany?: (ids: number[]) => void;
+  sel?: Set<string>;
+  onToggleSel?: (key: string) => void;
+  onSelectMany?: (keys: string[]) => void;
+  onDeselectMany?: (keys: string[]) => void;
   onBooksLoaded?: (key: string, books: Book[]) => void;
+  onListMissingChanged?: () => void | boolean | Promise<void | boolean>;
+  booksRevision?: number;
+  switchRevision?: number;
 }) {
   const t = useTheme();
   const [bks, setBks] = useState<Book[] | null>(null);
   const [ld, setLd] = useState(false);
-  const lkey = `${librarySlug || "active"}:${series.id}`;
+  const [loadError, setLoadError] = useState(false);
+  const requestIdRef = useRef(0);
+  const lkey = `${librarySlug ? encodeURIComponent(librarySlug) : "@active"}:${series.id}`;
 
   // v3.0.0 Phase 7 (ADR-0011) — owner sees the full series; an incidental
   // guest sees only their own entries (own-entries fetch) + an "N of M"
   // subtitle. `is_owner` undefined → owner (pre-Phase-7 behavior).
-  const isOwner = series.is_owner ?? true;
+  // A fully excluded series is retained only as a restore affordance, not a guest view.
+  const isOwner = series.not_listed ? true : (series.is_owner ?? true);
+  const previousOwnerRef = useRef(isOwner);
+  // A non-zero revision on mount is the initial snapshot, not a refresh event.
+  const previousBooksRevisionRef = useRef(booksRevision);
   const isCoauthored =
     series.author_mode === "multi_author" || !!series.multi_author;
   const showByline = !isOwner || isCoauthored;
 
-  const load = useCallback(() => {
-    if (bks) return;
+  const load = useCallback((force = false) => {
+    if (bks && !force) return;
+    const requestId = ++requestIdRef.current;
+    // Hide and unselect cached books while a refresh is in flight. The
+    // page-wide Select All reads this cache, so clearing it here prevents
+    // invisible stale IDs from being included in a bulk action.
+    if (bks?.length) {
+      onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+    }
+    onBooksLoaded?.(lkey, []);
     setLd(true);
+    setLoadError(false);
     const qs = librarySlug ? `?slug=${encodeURIComponent(librarySlug)}` : "";
     const url = isOwner
       ? `/discovery/series/${series.id}${qs}`
@@ -98,21 +121,46 @@ function MobileSeriesSection({
     api
       .get<{ books?: Book[] }>(url)
       .then((d) => {
+        if (requestIdRef.current !== requestId) return;
         const books = d.books || [];
         setBks(books);
         setLd(false);
         if (onBooksLoaded) onBooksLoaded(lkey, books);
       })
-      .catch(() => setLd(false));
-  }, [series.id, librarySlug, bks, lkey, onBooksLoaded, isOwner, authorId]);
+      .catch(() => {
+        if (requestIdRef.current === requestId) {
+          // A failed refresh means the cached books are no longer safe
+          // to use for bulk selection. Drop them from both selection and
+          // the page-wide lazy-series cache until a successful retry.
+          if (bks?.length) {
+            onDeselectMany?.(bks.map((book) => bookSelectionKey(librarySlug, book.id)));
+          }
+          onBooksLoaded?.(lkey, []);
+          setLoadError(true);
+          setLd(false);
+        }
+      });
+  }, [series.id, librarySlug, bks, lkey, onBooksLoaded, onDeselectMany, isOwner, authorId]);
 
   // Triggered by MobileSection's open state — we use the lazy
   // pattern by rendering a tiny effect inside the children that
   // fires once when bks is null.
   useEffect(() => {
     if (bks === null && !ld) load();
+    return () => { requestIdRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const revisionChanged = previousBooksRevisionRef.current !== booksRevision;
+    previousBooksRevisionRef.current = booksRevision;
+    if (revisionChanged || previousOwnerRef.current !== isOwner) {
+      previousOwnerRef.current = isOwner;
+      load(true);
+    }
+    return () => { requestIdRef.current += 1; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booksRevision, isOwner]);
 
   const owned = series.owned_count ?? 0;
   const missing = series.missing_count ?? 0;
@@ -125,17 +173,19 @@ function MobileSeriesSection({
     (bks
       ? bks.some((b) => b.is_omnibus)
       : (series.author_omnibus_count || 0) > 0);
-  const countLabel = omnibusOnly
-    ? "Omnibus"
+  const countLabel = series.not_listed
+    ? "Not listed"
+    : omnibusOnly
+      ? "Omnibus"
     : isOwner
       ? `${owned}/${total}`
       : `${series.author_book_count ?? 0} of ${total}`;
 
-  const ids = bks ? bks.map((b) => b.id) : [];
+  const ids = bks ? bks.map((b) => bookSelectionKey(librarySlug, b.id)) : [];
   const selectedHere = sel ? ids.filter((id) => sel.has(id)).length : 0;
   const allSelected = ids.length > 0 && selectedHere === ids.length;
   const quickPick =
-    selMode && bks ? (
+    selMode && bks && !ld && !loadError ? (
       <button
         onClick={(e) => {
           e.stopPropagation();
@@ -173,7 +223,21 @@ function MobileSeriesSection({
             : undefined
       }
       defaultOpen={false}
-      right={quickPick}
+      right={
+        series.list_missing !== undefined ? (
+          <>
+            {quickPick}
+            <ListSeriesMissingSwitch
+              seriesId={series.id}
+              slug={librarySlug}
+              seriesName={series.name}
+              initialOn={series.list_missing}
+              refreshRevision={switchRevision}
+              onChanged={onListMissingChanged}
+            />
+          </>
+        ) : quickPick
+      }
     >
       {/* v3.0.0 Phase 8 — guest entry point to the full series detail. */}
       {!isOwner ? (
@@ -207,7 +271,13 @@ function MobileSeriesSection({
           gap: 8,
         }}
       >
-        {bks?.map((b) => (
+        {ld ? (
+          <div style={{ padding: 12, fontSize: 13, color: t.td }}>Loading series…</div>
+        ) : loadError ? (
+          <div style={{ padding: 8, fontSize: 13, color: t.err }}>
+            Could not refresh this series. <button type="button" onClick={() => load(true)}>Retry</button>
+          </div>
+        ) : bks?.map((b) => (
           <MobileBookCard
             key={b.id}
             book={b}
@@ -215,14 +285,12 @@ function MobileSeriesSection({
             showMamLink={showMamLink}
             showAuthor={showByline}
             selMode={selMode}
-            selected={sel ? sel.has(b.id) : false}
+            selectionKey={bookSelectionKey(librarySlug, b.id)}
+            selected={sel ? sel.has(bookSelectionKey(librarySlug, b.id)) : false}
             onToggleSel={onToggleSel}
           />
         ))}
       </div>
-      {ld && bks === null && (
-        <div style={{ padding: 8, fontSize: 13, color: "#888" }}>Loading…</div>
-      )}
     </MobileSection>
   );
 }
@@ -232,18 +300,41 @@ export default function MobileAuthorDetailPage({
   onNav,
 }: MobileAuthorDetailPageProps) {
   const t = useTheme();
-  const { a, ld, loadErr, loadA, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const { a, ld, loadErr, loadA, loadAStatus, authorIdNum, authorSlug } = useAuthorDetail(authorId);
+  const currentAuthorKeyRef = useRef(authorDetailKey(authorIdNum, authorSlug));
+  currentAuthorKeyRef.current = authorDetailKey(authorIdNum, authorSlug);
   const { sb, setSb, sbClosing, closeSb } = useBookSidebar();
   const mamOn = useMamEnabled();
   const [fmtTab, setFmtTab] = useState<string>("combined");
-
+  const [booksRevision, setBooksRevision] = useState(0);
+  const [switchRevision, setSwitchRevision] = useState(0);
   // Multi-select. Mirrors the desktop wiring — page-wide selection
   // set, lazy series-book cache so "Select all" can include
   // collapsed series whose books haven't been fetched yet (mobile
   // sections start collapsed by default, so this matters more here).
   const {
     selMode, setSelMode, sel, toggle: toggleSel, selectMany, deselectMany, clear: clearSel,
-  } = useBulkSelection();
+  } = useBulkSelection<string>();
+  const refreshAfterListMissingChange = useCallback(async () => {
+    const operationAuthorKey = currentAuthorKeyRef.current;
+    // Membership changes invalidate page-wide library-qualified selections; clear
+    // them rather than risking a same-ID selection in another library.
+    clearSel();
+    const refreshResult = await loadAStatus(undefined, true);
+    // A late completion for a previous author must not invalidate the
+    // newly displayed author's selections or series snapshots.
+    if (currentAuthorKeyRef.current === operationAuthorKey) {
+      // The switch write has already succeeded. Always invalidate the
+      // series-book snapshot for this author, even if its detail refresh
+      // failed or was superseded. Only a loaded read refreshes the
+      // switch's server snapshot.
+      setBooksRevision((value) => value + 1);
+      if (refreshResult === "loaded") {
+        setSwitchRevision((value) => value + 1);
+      }
+    }
+    return refreshResult !== "failed";
+  }, [loadAStatus, clearSel]);
   const { busy, onBooksLoaded, allVisibleIds, act: bulkAct } = useAuthorBulkActions({
     a, sel, clearSel, setSelMode, loadA,
   });
@@ -343,7 +434,7 @@ export default function MobileAuthorDetailPage({
   const renderBlocks = (blocksToRender: typeof blocks) =>
     blocksToRender.map((block) => {
       const standalone = block.data.standalone_books || [];
-      const stIds = standalone.map((b) => b.id);
+      const stIds = standalone.map((b) => bookSelectionKey(block.slug, b.id));
       const stSelected = stIds.filter((id) => sel.has(id)).length;
       const stAllSelected = stIds.length > 0 && stSelected === stIds.length;
       const stQuickPick =
@@ -415,7 +506,8 @@ export default function MobileAuthorDetailPage({
               authorId={block.data?.id}
               slug={block.slug === "active" ? null : block.slug}
               authorName={block.data?.name || a.name}
-              onChanged={() => loadA()}
+              onChanged={refreshAfterListMissingChange}
+              refreshRevision={booksRevision}
             />
           </div>
           {(block.data.series || []).map((s) => (
@@ -433,6 +525,9 @@ export default function MobileAuthorDetailPage({
               onSelectMany={selectMany}
               onDeselectMany={deselectMany}
               onBooksLoaded={onBooksLoaded}
+              onListMissingChanged={refreshAfterListMissingChange}
+              booksRevision={booksRevision}
+              switchRevision={switchRevision}
             />
           ))}
           {standalone.length > 0 && (
@@ -456,7 +551,8 @@ export default function MobileAuthorDetailPage({
                     onClick={() => setSb(b)}
                     showMamLink={mamOn}
                     selMode={selMode}
-                    selected={sel.has(b.id)}
+                    selectionKey={bookSelectionKey(block.slug, b.id)}
+                    selected={sel.has(bookSelectionKey(block.slug, b.id))}
                     onToggleSel={toggleSel}
                   />
                 ))}
@@ -731,7 +827,7 @@ export default function MobileAuthorDetailPage({
           <SourceBadgeRow
             personId={a.person_id}
             sourceIds={a.source_ids || {}}
-            onUpdate={() => loadA()}
+            onUpdate={async () => { await loadA(); }}
           />
           {/* v2.21.0 Phase F tier 3 + v3.6.0 frontend parity —
               per-author cache state per metadata source. Lives
@@ -753,7 +849,7 @@ export default function MobileAuthorDetailPage({
       <SourceBreakdownPanel
         authorId={authorIdNum}
         slug={authorSlug || a.active_library_slug}
-        onChanged={() => loadA()}
+        onChanged={async () => (await loadAStatus()) !== "failed"}
       />
 
       {/* Bio */}
@@ -976,7 +1072,7 @@ export default function MobileAuthorDetailPage({
           closing={sbClosing}
           onClose={closeSb}
           onAction={onAction}
-          onEdit={loadA}
+          onEdit={async () => { await loadA(); }}
         />
       )}
     </div>

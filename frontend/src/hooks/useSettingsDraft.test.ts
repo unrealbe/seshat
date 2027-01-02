@@ -69,6 +69,75 @@ describe("useSettingsDraft", () => {
     expect(result.current.msg).toBe("");
   });
 
+  it("does not let a stale initial settings response overwrite a completed save", async () => {
+    let resolveInitial!: (value: Record<string, unknown>) => void;
+    const initial = new Promise<Record<string, unknown>>((resolve) => {
+      resolveInitial = resolve;
+    });
+    let settingsCalls = 0;
+    mockGet.mockImplementation(async (url: string) => {
+      if (url === "/v1/credentials") return creds;
+      if (url === "/v1/settings") {
+        settingsCalls += 1;
+        if (settingsCalls === 1) return initial;
+        return { dry_run: true, missing_books_default_languages: ["en"] };
+      }
+      throw new Error(`no route ${url}`);
+    });
+    mockPatch.mockResolvedValue({});
+
+    const { result } = renderHook(() => useSettingsDraft());
+    await waitFor(() => expect(result.current.creds).toEqual(creds.items));
+
+    // Simulate a save completing while an older initial read is still in flight.
+    await act(async () => { await result.current.save(); });
+    expect(result.current.s).toEqual({
+      dry_run: true,
+      missing_books_default_languages: ["en"],
+    });
+    expect(result.current.msg).toBe("Saved!");
+
+    await act(async () => {
+      resolveInitial({ dry_run: false, missing_books_default_languages: ["nl"] });
+      await initial;
+    });
+    expect(result.current.s).toEqual({
+      dry_run: true,
+      missing_books_default_languages: ["en"],
+    });
+  });
+
+  it("reports an error and keeps the draft when the post-save reload fails", async () => {
+    const { result } = await loaded();
+    act(() => { result.current.upd("dry_run", true); });
+    mockPatch.mockResolvedValue({});
+    mockGet.mockImplementation(async (url: string) => {
+      if (url === "/v1/credentials") return creds;
+      if (url === "/v1/settings") throw new Error("reload failed");
+      throw new Error(`no route ${url}`);
+    });
+    await act(async () => { await result.current.save(); });
+    expect(mockPatch).toHaveBeenCalledWith("/v1/settings", { dry_run: true, policy_use_wedge: true });
+    expect(result.current.msg).toBe("Error saving");
+    expect(result.current.msg).not.toBe("Saved!");
+    expect(result.current.saving).toBe(false);
+    expect(result.current.s).toEqual({ dry_run: true, policy_use_wedge: true });
+  });
+
+  it("keeps a new incomplete language draft while Saved! remains visible", async () => {
+    const { result } = await loaded();
+    mockPatch.mockResolvedValue({});
+    serve({ missing_books_default_languages: ["en"] });
+    await act(async () => { await result.current.save(); });
+    expect(result.current.missingLanguagesText).toBe("en");
+    act(() => {
+      result.current.setMissingLanguagesText("en,");
+      result.current.upd("missing_books_default_languages", ["en"]);
+    });
+    expect(result.current.missingLanguagesText).toBe("en,");
+    expect(result.current.msg).toBe("Saved!");
+  });
+
   it("a failed save says Error saving and keeps the draft", async () => {
     const { result } = await loaded();
     act(() => { result.current.upd("dry_run", true); });

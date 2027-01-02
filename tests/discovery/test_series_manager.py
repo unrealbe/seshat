@@ -27,10 +27,14 @@ async def discovery_db(tmp_path, monkeypatch):
 
 @pytest.fixture
 async def client(discovery_db):
+    from app.discovery.routers import books as books_router
     from app.discovery.routers import series as series_router
+    from app.discovery.routers import suggestions as suggestions_router
 
     app = FastAPI()
     app.include_router(series_router.router)
+    app.include_router(books_router.router)
+    app.include_router(suggestions_router.router)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:
@@ -103,6 +107,14 @@ async def _book_series(book_id: int):
         return dict(row) if row else None
     finally:
         await db.close()
+
+
+async def test_series_list_response_stamps_library_slug(client):
+    await _seed()
+    r = await client.get("/api/discovery/series?include_empty=true")
+    assert r.status_code == 200
+    assert r.json()["series"]
+    assert {row["library_slug"] for row in r.json()["series"]} == {"test"}
 
 
 class TestPromote:
@@ -316,6 +328,85 @@ class TestMembership:
         b = await _book_series(1)
         assert b["series_id"] is None
         assert b["series_index"] is None
+
+    async def test_remove_book_from_disabled_series_restores_standalone_book(self, client):
+        await _seed()
+        from app.discovery.database import get_db
+        db = await get_db()
+        try:
+            await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+            await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+        r = await client.delete("/api/discovery/series/900/books/1")
+        assert r.status_code == 200
+        db = await get_db()
+        try:
+            row = await (await db.execute(
+                "SELECT series_id, series_index, hidden, hidden_reason FROM books WHERE id = 1"
+            )).fetchone()
+            assert tuple(row) == (None, None, 0, None)
+        finally:
+            await db.close()
+
+    async def test_delete_disabled_series_restores_series_hidden_books(self, client):
+        await _seed()
+        from app.discovery.database import get_db
+        db = await get_db()
+        try:
+            await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+            await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+        r = await client.delete("/api/discovery/series/900")
+        assert r.status_code == 200
+        db = await get_db()
+        try:
+            row = await (await db.execute(
+                "SELECT series_id, series_index, hidden, hidden_reason FROM books WHERE id = 1"
+            )).fetchone()
+            assert tuple(row) == (None, None, 0, None)
+        finally:
+            await db.close()
+
+    @pytest.mark.parametrize("operation", ["detach", "delete"])
+    async def test_detaching_series_off_book_preserves_author_exclusion(self, client, operation):
+        await _seed()
+        from app.discovery.database import get_db
+        db = await get_db()
+        try:
+            await db.execute("UPDATE authors SET list_missing = 0 WHERE id = 101")
+            await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+            await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+        url = (
+            "/api/discovery/series/900/books/1"
+            if operation == "detach"
+            else "/api/discovery/series/900"
+        )
+        r = await (client.delete(url))
+        assert r.status_code == 200
+        db = await get_db()
+        try:
+            row = await (await db.execute(
+                "SELECT series_id, hidden, hidden_reason FROM books WHERE id = 1"
+            )).fetchone()
+            assert tuple(row) == (None, 1, "author_off")
+        finally:
+            await db.close()
 
     async def test_remove_404_if_not_member(self, client):
         await _seed()
@@ -749,3 +840,265 @@ class TestEmptySeriesFilter:
         r = await client.get("/api/discovery/series?has_missing=true")
         ids = {s["id"] for s in r.json()["series"]}
         assert ids == {901}
+
+
+async def test_series_list_missing_preserves_existing_filter_and_show_reasons(client):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        # Keep explicit visibility/filter classifications when the series
+        # switch is disabled; only unclassified missing rows get series_off.
+        await db.execute(
+            "UPDATE books SET hidden_reason = 'comic' WHERE id = 1"
+        )
+        await db.execute(
+            "INSERT INTO books (id, title, series_id, owned, hidden, hidden_reason) "
+            "VALUES (3, 'Explicitly shown', 900, 0, 0, 'shown')"
+        )
+        await db.execute(
+            "INSERT INTO books (id, title, series_id, owned, hidden, hidden_reason) "
+            "VALUES (4, 'Ordinary missing', 900, 0, 0, NULL)"
+        )
+        await db.execute(
+            "INSERT INTO book_authors (book_id, author_id, position, role) VALUES "
+            "(3, 101, 0, 'author'), (4, 101, 0, 'author')"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    off = await client.put("/api/discovery/series/900/list-missing", json={"on": False})
+    assert off.status_code == 200
+
+    db = await get_db()
+    try:
+        rows = await (await db.execute(
+            "SELECT id, hidden, hidden_reason FROM books WHERE id IN (1, 3, 4) ORDER BY id"
+        )).fetchall()
+        state = {row["id"]: (row["hidden"], row["hidden_reason"]) for row in rows}
+        assert state[1] == (0, "comic")
+        assert state[3] == (0, "shown")
+        assert state[4] == (1, "series_off")
+    finally:
+        await db.close()
+
+    on = await client.put("/api/discovery/series/900/list-missing", json={"on": True})
+    assert on.status_code == 200
+    db = await get_db()
+    try:
+        rows = await (await db.execute(
+            "SELECT id, hidden, hidden_reason FROM books WHERE id IN (1, 3, 4) ORDER BY id"
+        )).fetchall()
+        state = {row["id"]: (row["hidden"], row["hidden_reason"]) for row in rows}
+        assert state[1] == (0, "comic")
+        assert state[3] == (0, "shown")
+        assert state[4] == (0, None)
+    finally:
+        await db.close()
+
+
+async def _book_visibility(book_id: int = 1):
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        row = await (await db.execute(
+            "SELECT series_id, hidden, hidden_reason FROM books WHERE id = ?",
+            (book_id,),
+        )).fetchone()
+        return tuple(row) if row else None
+    finally:
+        await db.close()
+
+
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("/api/discovery/series/901/books", {"book_ids": [1]}),
+        ("/api/discovery/series/901/authors", {"author_id": 101, "book_ids": [1]}),
+    ],
+)
+async def test_bulk_series_moves_reconcile_series_off_books(client, path, payload):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+        await db.execute(
+            "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.post(path, json=payload)
+    assert response.status_code == 200
+    assert (await _book_visibility()) == (901, 0, None)
+
+
+@pytest.mark.parametrize("author_off", [False, True])
+async def test_manage_members_detach_reconciles_series_off_books(client, author_off):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+        if author_off:
+            await db.execute("UPDATE authors SET list_missing = 0 WHERE id = 101")
+        await db.execute(
+            "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.delete("/api/discovery/series/900/authors/101")
+    assert response.status_code == 200
+    expected = (None, 1, "author_off") if author_off else (None, 0, None)
+    assert (await _book_visibility()) == expected
+
+
+async def test_book_editor_clearing_series_reconciles_series_off_book(client):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+        await db.execute(
+            "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.put("/api/discovery/books/1", json={"series_name": ""})
+    assert response.status_code == 200
+    assert (await _book_visibility()) == (None, 0, None)
+
+
+async def test_promote_reconciles_series_off_books_from_source_rows(client):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+        await db.execute(
+            "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.post(
+        "/api/discovery/series/promote", json={"series_ids": [900, 901]},
+    )
+    assert response.status_code == 200
+    shared_id = response.json()["shared_id"]
+    assert (await _book_visibility()) == (shared_id, 0, None)
+
+
+async def test_demote_reconciles_series_off_books_into_enabled_author_rows(client):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        await db.execute(
+            "UPDATE series SET author_id = NULL, author_mode = 'shared', list_missing = 0 WHERE id = 900"
+        )
+        await db.execute(
+            "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.post("/api/discovery/series/900/demote")
+    assert response.status_code == 200
+    new_id = response.json()["new_series_ids"][0]
+    assert (await _book_visibility()) == (new_id, 0, None)
+
+
+@pytest.mark.parametrize("author_off", [False, True])
+async def test_applying_series_suggestion_reconciles_series_off_book(client, author_off):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        await db.execute("UPDATE series SET list_missing = 0 WHERE id = 900")
+        if author_off:
+            await db.execute("UPDATE authors SET list_missing = 0 WHERE id = 101")
+        await db.execute(
+            "UPDATE books SET hidden = 1, hidden_reason = 'series_off' WHERE id = 1"
+        )
+        await db.execute(
+            """
+            INSERT INTO book_series_suggestions (
+                id, book_id, suggested_series_name, suggested_series_index,
+                sources_agreeing, current_series_name, current_series_index,
+                status, created_at
+            ) VALUES (1, 1, NULL, NULL, '[]', 'Halo', 1.0, 'pending', 1.0)
+            """
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.post("/api/discovery/series-suggestions/1/apply")
+    assert response.status_code == 200
+    db = await get_db()
+    try:
+        row = await (await db.execute(
+            "SELECT series_id, hidden, hidden_reason FROM books WHERE id = 1"
+        )).fetchone()
+        expected = (None, 1, "author_off") if author_off else (None, 0, None)
+        assert tuple(row) == expected
+    finally:
+        await db.close()
+
+
+async def test_applying_series_suggestion_recomputes_authority_after_restore(client):
+    await _seed()
+    from app.discovery.database import get_db
+    db = await get_db()
+    try:
+        # The destination currently has one visible co-authored book, so its
+        # contributor intersection is multi-author. The incoming Alice-only
+        # book is hidden by its old series' switch.
+        await db.execute(
+            "INSERT INTO series (id, name, author_id, author_mode, list_missing) "
+            "VALUES (902, 'Old series', 101, 'per_author', 0)"
+        )
+        await db.execute(
+            "INSERT INTO books (id, title, series_id, series_index, hidden, hidden_reason) "
+            "VALUES (3, 'Incoming', 902, 1.0, 1, 'series_off')"
+        )
+        await db.execute(
+            "INSERT INTO book_authors (book_id, author_id, position) VALUES "
+            "(1, 102, 1), (3, 101, 0)"
+        )
+        await db.execute(
+            "INSERT INTO book_series_suggestions ("
+            "id, book_id, suggested_series_name, suggested_series_index, "
+            "sources_agreeing, current_series_name, current_series_index, "
+            "status, created_at"
+            ") VALUES (2, 3, 'Halo', 2.0, '[]', 'Old series', 1.0, 'pending', 2.0)"
+        )
+        await db.execute(
+            "UPDATE series SET author_mode = 'multi_author' WHERE id = 900"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    response = await client.post("/api/discovery/series-suggestions/2/apply")
+    assert response.status_code == 200
+    db = await get_db()
+    try:
+        row = await (await db.execute(
+            "SELECT s.author_mode, s.author_id, b.hidden, b.hidden_reason "
+            "FROM series s JOIN books b ON b.series_id = s.id "
+            "WHERE s.id = 900 AND b.id = 3"
+        )).fetchone()
+        assert tuple(row) == ("per_author", 101, 0, None)
+    finally:
+        await db.close()

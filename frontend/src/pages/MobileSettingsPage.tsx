@@ -153,12 +153,14 @@ function MobileTextInput({
   placeholder,
   type = "text",
   rows,
+  disabled = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   type?: string;
   rows?: number;
+  disabled?: boolean;
 }) {
   const t = useTheme();
   const sharedStyle: React.CSSProperties = {
@@ -180,6 +182,7 @@ function MobileTextInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
+        disabled={disabled}
         style={{ ...sharedStyle, resize: "vertical" }}
       />
     );
@@ -190,6 +193,7 @@ function MobileTextInput({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
+      disabled={disabled}
       style={sharedStyle}
     />
   );
@@ -425,7 +429,7 @@ function MobileCredField({
 
 export default function MobileSettingsPage() {
   const t = useTheme();
-  const { s, creds, loadCreds, upd, save, saving, msg } = useSettingsDraft();
+  const { s, creds, loadCreds, upd, save, saving, msg, missingLanguagesText, setMissingLanguagesText } = useSettingsDraft();
   const [testNtfyResult, setTestNtfyResult] = useState<string | null>(null);
   const [testQbitResult, setTestQbitResult] = useState<string | null>(null);
 
@@ -928,6 +932,17 @@ export default function MobileSettingsPage() {
           on={(s.hide_box_sets as boolean) ?? true}
           onToggle={() => upd("hide_box_sets", !(s.hide_box_sets ?? true))}
         />
+        <FieldRow label="Missing Books default languages" desc="Comma-separated ISO codes (for example en,nl). Empty means all. Author and series preferences override this. Unknown languages stay visible.">
+          <MobileTextInput
+            value={missingLanguagesText}
+            disabled={saving}
+            onChange={(v) => {
+              setMissingLanguagesText(v);
+              upd("missing_books_default_languages", v.split(",").map(x => x.trim().toLowerCase()).filter(Boolean));
+            }}
+            placeholder="en, nl"
+          />
+        </FieldRow>
         <FieldRow label="Lookup interval (days)">
           <MobileNumberInput
             value={(s.lookup_interval_days as number) ?? 3}

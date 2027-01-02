@@ -70,6 +70,16 @@ logger = logging.getLogger("seshat.discovery")
 router = APIRouter(prefix="/api/discovery", tags=["series"])
 
 
+async def _reconcile_series_off_books(db, book_ids: list[int], slug: str | None) -> None:
+    """Re-evaluate switch-hidden books after their series membership changes."""
+    ids = sorted({int(book_id) for book_id in book_ids})
+    if not ids:
+        return
+    from app.discovery import list_missing, roster as roster_mod
+    roster = await roster_mod.load_roster(db, slug, force=True, cache=False)
+    await list_missing.reconcile_hidden_books(db, roster, ids)
+
+
 @router.get("/series/{sid}")
 async def get_series(sid: int, slug: str | None = None):
     """Return a series detail with its ordered book list.
@@ -203,6 +213,141 @@ async def _stamp_work_siblings(
     return books
 
 
+@router.get("/series/{sid}/language-preferences")
+async def get_series_language_preferences(sid: int, slug: str | None = None):
+    """Return this series' language override (null = inherit author preference)."""
+    from app.discovery.language_preferences import decode_preferences
+    db = await get_db(slug)
+    try:
+        row = await (await db.execute(
+            "SELECT language_preferences FROM series WHERE id = ?", (sid,),
+        )).fetchone()
+        if row is None:
+            raise HTTPException(404)
+        return {"languages": decode_preferences(row["language_preferences"])}
+    finally:
+        await db.close()
+
+
+@router.put("/series/{sid}/language-preferences")
+async def put_series_language_preferences(sid: int, data: dict = Body(...), slug: str | None = None):
+    """Set allowed languages; omitted/null inherits the author's preference, [] allows all."""
+    from app.discovery.language_preferences import encode_preferences, normalize_preferences
+    try:
+        languages = normalize_preferences(data.get("languages"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    db = await get_db(slug)
+    try:
+        cur = await db.execute(
+            "UPDATE series SET language_preferences = ? WHERE id = ?",
+            (encode_preferences(languages), sid),
+        )
+        if not cur.rowcount:
+            raise HTTPException(404)
+        await db.commit()
+        return {"ok": True, "languages": languages}
+    finally:
+        await db.close()
+
+
+@router.get("/series/{sid}/list-missing")
+async def get_series_list_missing(sid: int, slug: str | None = None):
+    """Return the per-series Missing Books switch and its affected count."""
+    db = await get_db(slug)
+    try:
+        row = await (await db.execute(
+            "SELECT name, list_missing FROM series WHERE id = ?", (sid,),
+        )).fetchone()
+        if row is None:
+            raise HTTPException(404)
+        if bool(row["list_missing"]):
+            count = (await (await db.execute(
+                "SELECT COUNT(*) FROM books WHERE series_id = ? AND owned = 0 "
+                "AND hidden = 0 AND hidden_reason IS NULL "
+                "AND COALESCE(is_unreleased, 0) = 0",
+                (sid,),
+            )).fetchone())[0]
+        else:
+            count = (await (await db.execute(
+                "SELECT COUNT(*) FROM books WHERE series_id = ? AND hidden_reason = ?",
+                (sid, "series_off"),
+            )).fetchone())[0]
+        return {"found": True, "name": row["name"], "on": bool(row["list_missing"]), "missing": count}
+    finally:
+        await db.close()
+
+
+@router.put("/series/{sid}/list-missing")
+async def put_series_list_missing(sid: int, data: dict = Body(...), slug: str | None = None):
+    """Hide or restore missing books for one series without deleting them.
+
+    Only rows hidden by this switch (series_off) are restored. Existing
+    user hides and Seshat filter reasons are never overwritten.
+    """
+    if not isinstance(data.get("on"), bool):
+        raise HTTPException(400, 'body must be {"on": true | false}')
+    on = data["on"]
+    # Resolve the library before the first await. Re-reading the active
+    # library after opening the connection can pair one library's DB with
+    # another library's roster cache if the user switches libraries.
+    from app.discovery.database import get_active_library
+    effective_slug = slug or get_active_library()
+    db = await get_db(effective_slug)
+    try:
+        row = await (await db.execute(
+            "SELECT name, list_missing FROM series WHERE id = ?", (sid,),
+        )).fetchone()
+        if row is None:
+            raise HTTPException(404)
+
+        await db.execute(
+            "UPDATE series SET list_missing = ? WHERE id = ?", (1 if on else 0, sid),
+        )
+        if on:
+            from app.discovery import list_missing, roster as roster_mod
+            ids = [
+                int(r[0]) for r in await (await db.execute(
+                    "SELECT id FROM books WHERE series_id = ? AND hidden_reason = ?",
+                    (sid, "series_off"),
+                )).fetchall()
+            ]
+            # Restore decisions must use the current author switches, not a cached roster.
+            roster = await roster_mod.load_roster(db, effective_slug, force=True, cache=False)
+            visibility = await list_missing.reconcile_hidden_books(db, roster, ids)
+            changed = visibility["shown"] + visibility["kept_hidden"]
+            result = {
+                "found": True,
+                "on": True,
+                "shown": visibility["shown"],
+                "kept_hidden": visibility["kept_hidden"],
+            }
+        else:
+            cur = await db.execute(
+                "UPDATE books SET hidden = 1, hidden_reason = ? "
+                "WHERE series_id = ? AND owned = 0 AND hidden = 0 "
+                "AND hidden_reason IS NULL "
+                "AND COALESCE(is_unreleased, 0) = 0",
+                ("series_off", sid),
+            )
+            changed = cur.rowcount or 0
+            result = {"found": True, "on": False, "hidden": changed}
+
+        if changed:
+            await _recompute_series_author(db, [sid])
+        await db.commit()
+    finally:
+        await db.close()
+        from app.discovery import roster as roster_mod
+        roster_mod.invalidate(effective_slug)
+
+    logger.info(
+        "list missing books %s for series %r: %s",
+        "on" if on else "off", row["name"], changed,
+    )
+    return result
+
+
 @router.get("/series")
 async def list_series(
     search: str = Query(None),
@@ -240,7 +385,9 @@ async def list_series(
     `total` is the count of series matching all filters before
     pagination; the frontend uses it to render "showing X–Y of N".
     """
-    db = await get_db(slug)
+    from app.discovery.database import get_active_library
+    effective_slug = slug or get_active_library()
+    db = await get_db(effective_slug)
     try:
         # Per-row cover pick: prefer books with any cover signal, then
         # series_index, then pub_date, then id. Correlated subquery on
@@ -337,7 +484,7 @@ async def list_series(
         )).fetchall()
 
         return {
-            "series": [dict(r) for r in rows],
+            "series": [{**dict(r), "library_slug": effective_slug} for r in rows],
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -602,6 +749,12 @@ async def promote_series(payload: dict = Body(...), slug: str | None = Query(Non
             return {"shared_id": shared_id, "promoted_from": [],
                     "books_moved": 0}
         ph_old = ",".join("?" * len(old_ids))
+        series_off_ids = [
+            int(r[0]) for r in await (await db.execute(
+                f"SELECT id FROM books WHERE series_id IN ({ph_old}) AND hidden_reason = ?",
+                (*old_ids, "series_off"),
+            )).fetchall()
+        ]
         cur = await db.execute(
             f"UPDATE books SET series_id = ? WHERE series_id IN ({ph_old})",
             (shared_id, *old_ids),
@@ -610,6 +763,7 @@ async def promote_series(payload: dict = Body(...), slug: str | None = Query(Non
         await db.execute(
             f"DELETE FROM series WHERE id IN ({ph_old})", old_ids,
         )
+        await _reconcile_series_off_books(db, series_off_ids, slug)
         await db.commit()
 
         return {
@@ -659,6 +813,12 @@ async def demote_series(sid: int, slug: str | None = Query(None)):
                 400, "shared series has no books to split"
             )
 
+        series_off_ids = [
+            int(r[0]) for r in await (await db.execute(
+                "SELECT id FROM books WHERE series_id = ? AND hidden_reason = ?",
+                (sid, "series_off"),
+            )).fetchall()
+        ]
         new_series_ids = []
         books_moved_total = 0
         for aid in author_ids:
@@ -691,6 +851,7 @@ async def demote_series(sid: int, slug: str | None = Query(None)):
             new_series_ids.append(new_id)
 
         await db.execute("DELETE FROM series WHERE id = ?", (sid,))
+        await _reconcile_series_off_books(db, series_off_ids, slug)
         await db.commit()
 
         return {
@@ -767,12 +928,19 @@ async def delete_series(sid: int, slug: str | None = Query(None)):
     db = await get_db(slug)
     try:
         await _series_or_404(db, sid)
+        series_off_ids = [
+            int(row[0]) for row in await (await db.execute(
+                "SELECT id FROM books WHERE series_id = ? AND hidden_reason = ?",
+                (sid, "series_off"),
+            )).fetchall()
+        ]
         cur = await db.execute(
-            "UPDATE books SET series_id = NULL, series_index = NULL "
-            "WHERE series_id = ?", (sid,),
+            "UPDATE books SET series_id = NULL, series_index = NULL WHERE series_id = ?",
+            (sid,),
         )
         books_orphaned = cur.rowcount or 0
         await db.execute("DELETE FROM series WHERE id = ?", (sid,))
+        await _reconcile_series_off_books(db, series_off_ids, slug)
         await db.commit()
         return {"deleted": sid, "books_orphaned": books_orphaned}
     finally:
@@ -816,6 +984,12 @@ async def add_books_to_series(sid: int, payload: dict = Body(...), slug: str | N
             book_ids,
         )).fetchall()
         affected_sids = {sid} | {r["series_id"] for r in prev_rows}
+        series_off_ids = [
+            int(r[0]) for r in await (await db.execute(
+                f"SELECT id FROM books WHERE id IN ({ph}) AND hidden_reason = ?",
+                (*book_ids, "series_off"),
+            )).fetchall()
+        ]
 
         added = 0
         for bid in book_ids:
@@ -832,6 +1006,7 @@ async def add_books_to_series(sid: int, payload: dict = Body(...), slug: str | N
                     (sid, bid),
                 )
             added += 1
+        await _reconcile_series_off_books(db, series_off_ids, slug)
         await _recompute_series_author(db, affected_sids)
         await db.commit()
         return {"added": added, "series_id": sid}
@@ -852,7 +1027,7 @@ async def remove_book_from_series(sid: int, book_id: int, slug: str | None = Que
     db = await get_db(slug)
     try:
         row = await (await db.execute(
-            "SELECT id FROM books WHERE id = ? AND series_id = ?",
+            "SELECT id, hidden_reason FROM books WHERE id = ? AND series_id = ?",
             (book_id, sid),
         )).fetchone()
         if not row:
@@ -860,9 +1035,11 @@ async def remove_book_from_series(sid: int, book_id: int, slug: str | None = Que
                 404, f"book {book_id} is not on series {sid}"
             )
         await db.execute(
-            "UPDATE books SET series_id = NULL, series_index = NULL "
-            "WHERE id = ?", (book_id,),
+            "UPDATE books SET series_id = NULL, series_index = NULL WHERE id = ?",
+            (book_id,),
         )
+        if row["hidden_reason"] == "series_off":
+            await _reconcile_series_off_books(db, [book_id], slug)
         await _recompute_series_author(db, [sid])
         await db.commit()
         return {"removed": book_id, "series_id": sid}
@@ -980,7 +1157,7 @@ async def add_author_to_series(sid: int, payload: dict = Body(...), slug: str | 
         # confusing state.
         ph = ",".join("?" * len(book_ids))
         rows = await (await db.execute(
-            f"SELECT id, series_id FROM books "
+            f"SELECT id, series_id, hidden_reason FROM books "
             f"WHERE id IN ({ph})",
             book_ids,
         )).fetchall()
@@ -1020,6 +1197,9 @@ async def add_author_to_series(sid: int, payload: dict = Body(...), slug: str | 
             f"UPDATE books SET series_id = ?, series_index = NULL "
             f"WHERE id IN ({ph})",
             (sid, *book_ids),
+        )
+        await _reconcile_series_off_books(
+            db, [r["id"] for r in rows if r["hidden_reason"] == "series_off"], slug,
         )
         await _recompute_series_author(db, affected_sids)
 
@@ -1068,12 +1248,20 @@ async def remove_author_from_series(sid: int, author_id: int, slug: str | None =
                 f"no books by author {author_id} on series {sid}",
             )
 
+        series_off_ids = [
+            int(r[0]) for r in await (await db.execute(
+                "SELECT id FROM books WHERE series_id = ? AND hidden_reason = ? AND id IN "
+                "(SELECT book_id FROM book_authors WHERE author_id = ? AND position = 0)",
+                (sid, "series_off", author_id),
+            )).fetchall()
+        ]
         await db.execute(
             "UPDATE books SET series_id = NULL, series_index = NULL "
             "WHERE series_id = ? AND id IN "
             "(SELECT book_id FROM book_authors WHERE author_id = ? AND position = 0)",
             (sid, author_id),
         )
+        await _reconcile_series_off_books(db, series_off_ids, slug)
         await _recompute_series_author(db, [sid])
 
         # Re-read; the series may now have 0 books, in which case the

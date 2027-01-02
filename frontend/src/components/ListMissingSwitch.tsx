@@ -4,18 +4,19 @@ import { useTheme } from "../theme";
 import { useListMissing } from "../hooks/useListMissing";
 
 export function ListMissingSwitch({
-  authorId, slug, authorName, onChanged, compact,
+  authorId, slug, authorName, onChanged, compact, refreshRevision,
 }: {
   authorId: number | null | undefined;
   slug: string | null | undefined;
   authorName: string;
-  onChanged?: () => void;
+  onChanged?: () => void | boolean | Promise<void | boolean>;
+  refreshRevision?: number;
   /** Phone: the description goes on its own line under the switch;
    * desktop keeps it beside the switch. */
   compact?: boolean;
 }) {
   const t = useTheme();
-  const { st, err, busy, toggle } = useListMissing({ authorId, slug, authorName, onChanged });
+  const { st, err, busy, toggle } = useListMissing({ authorId, slug, authorName, onChanged, refreshRevision });
   if (!authorId) return null;
   if (err) {
     return (

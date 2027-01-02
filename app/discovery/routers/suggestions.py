@@ -218,9 +218,10 @@ async def apply_series_suggestion(sid: int):
         else:
             series_id = None
 
-        old_series = (await (await db.execute(
-            "SELECT series_id FROM books WHERE id = ?", (book_id,),
-        )).fetchone())["series_id"]
+        current_book = await (await db.execute(
+            "SELECT series_id, hidden_reason FROM books WHERE id = ?", (book_id,),
+        )).fetchone()
+        old_series = current_book["series_id"]
 
         # Update the book row. series_index is set even when None
         # (clearing it for a standalone) so the UI shows a clean state.
@@ -230,7 +231,14 @@ async def apply_series_suggestion(sid: int):
         )
         # ADR-0010: the book left one series and joined another.
         if old_series != series_id:
-            from app.discovery.routers.series import _recompute_series_author
+            from app.discovery.routers.series import (
+                _recompute_series_author,
+                _reconcile_series_off_books,
+            )
+            if current_book["hidden_reason"] == "series_off":
+                await _reconcile_series_off_books(db, [book_id], None)
+            # Recompute after visibility reconciliation so a restored book
+            # participates in the destination's contributor intersection.
             await _recompute_series_author(db, {old_series, series_id})
         await db.execute(
             "UPDATE book_series_suggestions SET status = 'applied', updated_at = ? WHERE id = ?",
