@@ -127,7 +127,7 @@ jobs:
           const fs = require("node:fs");
 
           const expected = {
-            "node_modules/glob/node_modules/minimatch": "11.0.10",
+            "node_modules/glob/node_modules/minimatch": "11.0.31",
             "node_modules/filelist/node_modules/minimatch": "5.1.9",
           };
 
