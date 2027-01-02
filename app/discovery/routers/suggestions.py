@@ -235,9 +235,11 @@ async def apply_series_suggestion(sid: int):
                 _recompute_series_author,
                 _reconcile_series_off_books,
             )
-            await _recompute_series_author(db, {old_series, series_id})
             if current_book["hidden_reason"] == "series_off":
                 await _reconcile_series_off_books(db, [book_id], None)
+            # Recompute after visibility reconciliation so a restored book
+            # participates in the destination's contributor intersection.
+            await _recompute_series_author(db, {old_series, series_id})
         await db.execute(
             "UPDATE book_series_suggestions SET status = 'applied', updated_at = ? WHERE id = ?",
             (time.time(), sid),
